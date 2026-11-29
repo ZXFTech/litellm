@@ -4,9 +4,13 @@ $ErrorActionPreference = 'Stop'
 $gatewayRoot = $PSScriptRoot
 $envPath = Join-Path $gatewayRoot '.env'
 $lanComposePath = Join-Path $gatewayRoot '.local/compose.lan.yaml'
+$integrationComposePath = Join-Path $gatewayRoot '.local/compose.integrations.json'
 $composeFiles = @('--file', (Join-Path $gatewayRoot 'compose.yaml'))
 if (Test-Path -LiteralPath $lanComposePath -PathType Leaf) {
   $composeFiles += @('--file', $lanComposePath)
+}
+if (Test-Path -LiteralPath $integrationComposePath -PathType Leaf) {
+  $composeFiles += @('--file', $integrationComposePath)
 }
 
 function Invoke-GatewayCompose([string[]]$CommandArgs) {
@@ -24,7 +28,7 @@ function New-GatewaySecret {
 if ($Action -eq 'start' -and !(Test-Path -LiteralPath $envPath)) {
   $existingVolumes = @(& docker volume ls --filter 'label=com.docker.compose.project=llm-gateway' --format '{{.Name}}')
   if ($LASTEXITCODE -ne 0) { throw 'Docker Desktop must be running before initialization.' }
-  if ($existingVolumes.Count -gt 0) { throw 'Existing gateway data found. Restore the original .env instead of generating replacement secrets.' }
+  if ($existingVolumes.Count -gt 0 -or (Test-Path -LiteralPath $integrationComposePath)) { throw 'Existing gateway data found. Restore the original .env instead of generating replacement secrets.' }
   $dbPassword = New-GatewaySecret
   $masterKey = 'sk-' + (New-GatewaySecret)
   $saltKey = 'sk-' + (New-GatewaySecret)
@@ -42,7 +46,7 @@ if (!(Test-Path -LiteralPath $envPath)) { throw 'Missing .env. Run gateway.ps1 s
 Invoke-GatewayCompose -CommandArgs @('config', '--quiet')
 
 switch ($Action) {
-  'start' { Invoke-GatewayCompose -CommandArgs @('up', '-d', '--wait', '--wait-timeout', '240') }
+  'start' { Invoke-GatewayCompose -CommandArgs @('up', '-d', '--build', '--wait', '--wait-timeout', '240') }
   'stop' { Invoke-GatewayCompose -CommandArgs @('stop') }
   'status' { Invoke-GatewayCompose -CommandArgs @('ps') }
   'logs' { Invoke-GatewayCompose -CommandArgs @('logs', '--tail', '100') }

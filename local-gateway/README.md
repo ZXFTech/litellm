@@ -2,7 +2,7 @@
 
 这个目录管理独立的 LiteLLM 和 PostgreSQL 服务。项目名为 `llm-gateway`，默认监听本机 `127.0.0.1:4000`，数据库没有宿主端口
 
-源码来自 `ZXFTech/litellm` fork，上游为 `BerriAI/litellm`。本地分支基于 `v1.108.3`，提交 `b7d579fab2818968322ef96e5b8e98dc8178fafc`。服务使用固定摘要的同版本官方数据库镜像，并通过 Compose 只读挂载本机图片适配器、计费回调、Python 修复和人民币管理界面。管理界面移除了 LiteLLM 的推广入口与新闻，公开接口补丁同步移除了新闻数据接口。挂载清单见 `compose.yaml`，其他源码改动不会自动进入运行中的镜像。升级时必须复核这些修复和模块路径
+源码来自 `ZXFTech/litellm` fork，上游为 `BerriAI/litellm`。主网关运行 LiteLLM `1.111.1`。`Dockerfile` 固定官方镜像摘要，并在构建时应用 MiniMax 和人民币计费修复。`compose.yaml` 只读挂载本机图片适配器、计费回调、价格配置和人民币管理界面。升级时需要用目标镜像重新验证这些修复
 
 在本目录运行以下命令。首次启动生成随机凭据，以后启动保留原凭据
 
@@ -14,7 +14,7 @@
 .\gateway.ps1 stop
 ```
 
-管理页为 [LiteLLM 管理界面](http://127.0.0.1:4000/ui/)，账号为 `admin`。密码保存在 `.local/admin-login.txt`。模型调用客户端使用管理页创建的虚拟 Key，管理主密钥仅用于管理操作
+人民币管理页为 [LiteLLM 管理界面](http://127.0.0.1:4000/ui/)，[Skills Hub](http://localhost:4001/ui/skills/) 使用同一网关数据库。两个管理页面均使用 `admin` 账号，密码保存在 `.local/admin-login.txt`。模型客户端使用虚拟 Key，管理主密钥用于管理操作
 
 需要从局域网访问时，在 `.local/compose.lan.yaml` 为网关增加本机的局域网 IPv4 监听，再运行 `gateway.ps1 start`。将下例地址替换为这台电脑在路由器上保留的地址
 
@@ -47,9 +47,11 @@ PostgreSQL 数据保存在独立 Docker named volume。停止服务保留数据�
 
 `.env`、`.local`、数据库备份及生成的 `cny-ui` 均已排除 Git。保留并安全备份原 `.env`，其中 `LITELLM_SALT_KEY` 用于解密供应商凭据。升级前备份数据库及凭据，按目标版本处理迁移。数据库已迁移时，仅换回旧镜像不保证能够回滚。不要使用 `docker compose down -v` 删除数据卷
 
-首次启动会在这个新建专用数据库应用 LiteLLM 自带迁移。后续启动固定在同一镜像摘要，不会自动拉取最新版。新检出的工程还需要按 [PRICING.md](PRICING.md) 构建本地人民币界面，生成 `cny-ui` 后再启动
+首次启动会在专用数据库应用 LiteLLM 自带迁移。后续构建仍使用固定的官方镜像摘要。新检出的工程按 [PRICING.md](PRICING.md) 构建本地人民币界面，生成 `cny-ui` 后再启动
 
-`Dockerfile` 和 `compose.1.111.1.yaml` 用于预检 `v1.111.1`。从本目录执行 `docker compose -f compose.yaml -f compose.1.111.1.yaml up -d --build` 会使用独立的 Compose 项目和数据库卷。预览的 API 和 [Skills Hub](http://localhost:4401/ui/skills/) 分别监听本机 `4400`、`4401`。现有多模态验收钩子固定使用 `v1.108.3`，需要按新版本重新验收后再切换主网关
+已接入 M3 和 MM02 的本机，通过 `.local/compose.integrations.json` 保留验收通过的钩子、原有密钥来源及迁移后的数据库卷。`gateway.ps1` 自动读取这份私有配置。回退时同时恢复旧镜像和原数据库卷
+
+如需并行预览，可在本目录运行 `docker compose -f compose.yaml -f compose.1.111.1.yaml up -d --build`。预览使用独立的 Compose 项目和数据库卷，API 和 [Skills Hub](http://localhost:4401/ui/skills/) 分别监听本机 `4400` 和 `4401`
 
 个人多设备、内部多团队与对外付费服务的配置建议见 [网关 API 设置建议](API_SETTINGS_GUIDE.md)，其中也记录 LiteLLM 官方模型目录的刷新结果与人民币计费边界
 

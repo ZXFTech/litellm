@@ -2,7 +2,8 @@ name: llm-gateway
 
 services:
   gateway:
-    image: ghcr.io/berriai/litellm-database:v1.108.3@sha256:aecfcc459b5af208f04b8e916c9912cc3001798e013b4874be1831c20e4a2c26
+    image: llm-gateway-local:1.111.1
+    build: .
     restart: unless-stopped
     ports:
       - "127.0.0.1:4000:4000"
@@ -21,11 +22,7 @@ services:
       - ./gateway_minimax.py:/app/gateway_minimax.py:ro
       - ./gateway_pricing.py:/app/gateway_pricing.py:ro
       - ./pricing.json:/app/pricing.json:ro
-      - ../litellm/litellm_core_utils/llm_cost_calc/utils.py:/app/.venv/lib/python3.13/site-packages/litellm/litellm_core_utils/llm_cost_calc/utils.py:ro
-      - ../litellm/proxy/public_endpoints/public_endpoints.py:/app/.venv/lib/python3.13/site-packages/litellm/proxy/public_endpoints/public_endpoints.py:ro
       - ./cny-ui:/app/cny-ui:ro
-      - ../litellm/types/utils.py:/app/.venv/lib/python3.13/site-packages/litellm/types/utils.py:ro
-      - ../litellm/utils.py:/app/.venv/lib/python3.13/site-packages/litellm/utils.py:ro
     depends_on:
       db:
         condition: service_healthy
@@ -41,6 +38,18 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  skills-ui:
+    image: llm-gateway-local:1.111.1
+    pull_policy: never
+    command: ["ui"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4001:3000"
+    depends_on:
+      gateway:
+        condition: service_healthy
+        restart: true
 
   db:
     image: postgres:18.6@sha256:979bccfde35445db618c65107d27d08c6c21339d8dc3ad4c830c6633947be0e4

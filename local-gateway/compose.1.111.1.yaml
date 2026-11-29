@@ -2,25 +2,9 @@ name: llm-gateway-1111-preview
 
 services:
   gateway:
-    image: llm-gateway-local:1.111.1
-    build: .
     ports: !override
       - "127.0.0.1:4400:4000"
-    volumes: !override
-      - ./config.yaml:/app/local-config.yaml:ro
-      - ./gateway_minimax.py:/app/gateway_minimax.py:ro
-      - ./gateway_pricing.py:/app/gateway_pricing.py:ro
-      - ./pricing.json:/app/pricing.json:ro
-      - ./cny-ui:/app/cny-ui:ro
 
   skills-ui:
-    image: llm-gateway-local:1.111.1
-    pull_policy: never
-    command: ["ui"]
-    restart: unless-stopped
-    ports:
+    ports: !override
       - "127.0.0.1:4401:3000"
-    depends_on:
-      gateway:
-        condition: service_healthy
-        restart: true
