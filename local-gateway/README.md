@@ -39,6 +39,18 @@ services:
 
 平台迁移、备份与回退说明保存在 agent-platform 的 `docs/reviews/litellm-gateway/develop.md`
 
+## User Center 团队目录
+
+版本一由 `user_center_team_directory.py` 给 LiteLLM 增加 `GET /user-center/v1/teams` 和 `GET /user-center/v1/teams/{teamId}`。实例通过 HTTPS 向 User Center 读取授权范围内的团队和成员角色。目录调用使用单独的读取凭据，常规推理继续使用现有虚拟 Key
+
+在 LiteLLM 1.111.1 的运行环境内，从本目录启动独立实例。先在服务端注入 `USER_CENTER_TEAM_DIRECTORY_ORIGIN`、`USER_CENTER_TEAM_DIRECTORY_ISSUER`、`USER_CENTER_TEAM_DIRECTORY_TOKEN` 和 `LITELLM_TEAM_DIRECTORY_READ_TOKEN`，两种 Token 使用不同值。使用私有 CA 时设置 `USER_CENTER_TEAM_DIRECTORY_CA_FILE`
+
+```powershell
+python -m uvicorn user_center_team_directory:create_app --factory --host 127.0.0.1 --port 3491
+```
+
+读取接口接收 `Authorization: Bearer <LITELLM_TEAM_DIRECTORY_READ_TOKEN>`。User Center 凭据只用于此实例向中心发出的请求。现有 `gateway.ps1` 继续启动主模型网关
+
 ## 运行与数据
 
 缓存、重试、fallback 和后台真实模型健康请求默认关闭，后续模型或请求配置仍需核对其覆盖行为。容器健康检查使用 `/health/readiness`，`gateway.ps1 verify` 只检查服务、界面、鉴权和模型列表，不调用模型。普通 `/health` 和管理页的模型测试会发送真实模型请求
