@@ -1,0 +1,112 @@
+export type Language = "en" | "zh-CN";
+
+export const copy = {
+  en: {
+    title: "Provider Configuration",
+    language: "Page language",
+    provider: "Provider",
+    selectProvider: "Select a provider",
+    loadingProviders: "Loading providers…",
+    providerError: "Could not load the provider catalog.",
+    noProviders: "No model providers are configured.",
+    models: "Models",
+    noModels: "No models are listed for this provider.",
+    selectModel: "Select a model to view its configuration.",
+    detailsFormat: "Model details format",
+    loadingModel: "Loading model details…",
+    modelError: "Could not load the full model details.",
+    retry: "Retry",
+    jsonLabel: "Model configuration JSON",
+    capabilities: "Capabilities",
+    reasoning: "Reasoning support",
+    thoughtOutput: "Returns thinking content",
+    effort: "Reasoning effort levels",
+    supported: "Supported",
+    unsupported: "Unsupported",
+    unknown: "Unknown",
+    toggle: "On/off only",
+    partial: "Additional levels unknown",
+    excludes: "Unsupported levels",
+    parameters: "Parameters",
+    requestParameters: "Request parameters",
+    noParameters: "The gateway does not list request parameters for this model and API mode.",
+    parameter: "Parameter",
+    type: "Type",
+    purpose: "Purpose",
+    options: "Allowed values",
+    defaultValue: "Default",
+    range: "Range",
+    imageProvider: "MiniMax Image",
+  },
+  "zh-CN": {
+    title: "供应商配置",
+    language: "页面语言",
+    provider: "供应商",
+    selectProvider: "选择供应商",
+    loadingProviders: "正在加载供应商…",
+    providerError: "无法加载供应商目录。",
+    noProviders: "网关尚未配置模型供应商。",
+    models: "模型",
+    noModels: "目录暂无此供应商的模型。",
+    selectModel: "选择模型以查看配置。",
+    detailsFormat: "模型详情格式",
+    loadingModel: "正在加载模型详情…",
+    modelError: "无法加载完整的模型详情。",
+    retry: "重试",
+    jsonLabel: "模型配置 JSON",
+    capabilities: "模型能力",
+    reasoning: "支持推理",
+    thoughtOutput: "返回思考内容",
+    effort: "推理强度档位",
+    supported: "支持",
+    unsupported: "不支持",
+    unknown: "未知",
+    toggle: "仅支持开启或关闭",
+    partial: "其余档位未知",
+    excludes: "不支持的档位",
+    parameters: "参数说明",
+    requestParameters: "请求参数",
+    noParameters: "网关未提供此模型与 API 模式的请求参数。",
+    parameter: "参数",
+    type: "类型",
+    purpose: "用途",
+    options: "可选值",
+    defaultValue: "默认值",
+    range: "范围",
+    imageProvider: "MiniMax 图像",
+  },
+} as const;
+
+const CHINESE_MODE_NAMES: Readonly<Record<string, string>> = {
+  chat: "对话",
+  completion: "文本补全",
+  responses: "Responses API",
+  search: "搜索",
+  embedding: "向量嵌入",
+  image_generation: "图像生成",
+  image_edit: "图像编辑",
+  audio_speech: "语音合成",
+  audio_transcription: "语音转录",
+  video_generation: "视频生成",
+};
+
+const CHINESE_CAPABILITY_NAMES: Readonly<Record<string, string>> = {
+  assistant_prefill: "预填助手回复",
+  function_calling: "函数调用",
+  native_streaming: "原生流式输出",
+  parallel_function_calling: "并行函数调用",
+  prompt_caching: "提示词缓存",
+  response_schema: "结构化输出",
+  system_messages: "系统消息",
+  tool_choice: "工具选择",
+  vision: "视觉输入",
+};
+
+export function modeLabel(mode: string, language: Language) {
+  return (language === "zh-CN" ? CHINESE_MODE_NAMES[mode] : undefined) ?? mode.replaceAll("_", " ");
+}
+
+export function capabilityLabel(key: string, language: Language) {
+  const capability = key.slice("supports_".length);
+  return (language === "zh-CN" ? CHINESE_CAPABILITY_NAMES[capability] : undefined) ?? capability.replaceAll("_", " ");
+}

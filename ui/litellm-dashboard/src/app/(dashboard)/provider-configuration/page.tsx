@@ -17,57 +17,130 @@ import {
   loadProviderCatalog,
   modelCapabilities,
   parameterNames,
-  strings,
 } from "./catalog";
+import { type Language, capabilityLabel, copy, modeLabel } from "./copy";
 import { getProviderParameterInfo } from "./parameterInfo";
+import { getReasoningCapabilities } from "./reasoningCapabilities";
 
-const VIEW_OPTIONS = [
-  { value: "parameters", label: "Parameters" },
-  { value: "json", label: "JSON" },
+type View = "parameters" | "json";
+type Labels = (typeof copy)[Language];
+
+const LANGUAGE_OPTIONS = [
+  { value: "en", label: "English" },
+  { value: "zh-CN", label: "中文" },
 ] as const;
 
-type View = (typeof VIEW_OPTIONS)[number]["value"];
+function ReasoningDetails({
+  reasoning,
+  labels,
+}: {
+  reasoning: ReturnType<typeof getReasoningCapabilities>;
+  labels: Labels;
+}) {
+  const { output, effort } = reasoning;
+  const effortStatus = {
+    levels: effort.levels.length ? labels.supported : labels.unsupported,
+    partial: labels.partial,
+    toggle: labels.toggle,
+    unsupported: labels.unsupported,
+    unknown: labels.unknown,
+  }[effort.kind];
 
-const LOCAL_IMAGE_PARAMETERS = {
-  prompt: { type: "string", description: "Describes the image. Use at most 1,500 characters." },
-  n: { type: "integer", description: "Number of images. This deployment accepts only 1." },
-  size: { type: "string", description: "Width x height. Each dimension must be a multiple of 8 between 512 and 2048." },
-};
-
-function parameterInfo(name: string, model: CatalogModel, mode?: string) {
-  if (model.id === "minimax_image/image-01" && Object.hasOwn(LOCAL_IMAGE_PARAMETERS, name)) {
-    return LOCAL_IMAGE_PARAMETERS[name as keyof typeof LOCAL_IMAGE_PARAMETERS];
-  }
   return (
-    getProviderParameterInfo(name, mode) ?? {
-      type: "Unspecified",
-      description: "Purpose not documented by the gateway.",
-    }
+    <dl className="grid divide-y rounded-lg border bg-background sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      <div className="min-w-0 p-3">
+        <dt className="text-sm text-muted-foreground">{labels.reasoning}</dt>
+        <dd className="mt-1 text-sm font-medium">{labels[reasoning.reasoning]}</dd>
+      </div>
+      <div className="min-w-0 p-3">
+        <dt className="text-sm text-muted-foreground">{labels.thoughtOutput}</dt>
+        <dd className="mt-1 space-y-1 text-sm">
+          <span className="font-medium">{labels[output.status]}</span>
+          {output.fields.length > 0 && (
+            <ul className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+              {output.fields.map((field) => (
+                <li key={field}>
+                  <code className="wrap-anywhere">{field}</code>
+                </li>
+              ))}
+            </ul>
+          )}
+        </dd>
+      </div>
+      <div className="min-w-0 p-3">
+        <dt className="text-sm text-muted-foreground">{labels.effort}</dt>
+        <dd className="mt-1 space-y-1 text-sm">
+          {effort.levels.length > 0 && (
+            <ul className="flex flex-wrap gap-1">
+              {effort.levels.map((level) => (
+                <li key={level}>
+                  <Badge variant="outline">
+                    <code>{level}</code>
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+          {(effort.kind !== "levels" || !effort.levels.length) && <p className="font-medium">{effortStatus}</p>}
+          {effort.excluded.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {labels.excludes} <code>{effort.excluded.join(", ")}</code>
+            </p>
+          )}
+        </dd>
+      </div>
+    </dl>
   );
 }
 
-function ModelDetails({ model, view, setView }: { model: CatalogModel; view: View; setView: (view: View) => void }) {
+function ModelDetails({
+  model,
+  language,
+  view,
+  setView,
+}: {
+  model: CatalogModel;
+  language: Language;
+  view: View;
+  setView: (view: View) => void;
+}) {
   const details = useQuery({
     queryKey: ["provider-configuration", "model", model.provider, model.id, model.metadata],
     queryFn: ({ signal }) => loadModelMetadata(model, signal),
   });
+  const labels = copy[language];
   const metadata = details.data ?? model.metadata;
   const mode = typeof metadata.mode === "string" ? metadata.mode : undefined;
   const capabilities = modelCapabilities(metadata);
-
-  const reasoningEfforts = Array.isArray(metadata.reasoning_effort_levels)
-    ? strings(metadata.reasoning_effort_levels)
-    : null;
+  const reasoning = getReasoningCapabilities(model.provider, metadata, model.id);
   const enabledCapabilities = Object.keys(capabilities).filter(
-    (key) => capabilities[key] === true && (reasoningEfforts === null || !key.endsWith("_reasoning_effort")),
+    (key) =>
+      capabilities[key] === true &&
+      !["supports_reasoning", "supports_reasoning_content", "supports_thinking_blocks"].includes(key) &&
+      !key.endsWith("_reasoning_effort"),
   );
-  const parameters = parameterNames(model, metadata).map((name) => ({ name, ...parameterInfo(name, model, mode) }));
+  const parameters = parameterNames(model, metadata).map((name) => {
+    const info = getProviderParameterInfo(name, mode, {
+      language,
+      provider: model.provider,
+      model: model.id,
+      metadata,
+    });
+    return {
+      name,
+      type: info?.type ?? null,
+      description: info?.description ?? null,
+      options: info?.options ?? null,
+      defaultValue: info?.defaultValue ?? null,
+      range: info?.range ?? null,
+    };
+  });
   const configuration = {
     model: model.id,
     provider: model.provider,
     mode: mode ?? null,
     capabilities,
-    reasoning_effort_levels: reasoningEfforts,
+    reasoning,
     parameters,
   };
 
@@ -76,86 +149,112 @@ function ModelDetails({ model, view, setView }: { model: CatalogModel; view: Vie
       <CardHeader className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-base font-semibold wrap-anywhere">{model.id}</h2>
-          {mode && <p className="text-sm text-muted-foreground">{mode.replaceAll("_", " ")}</p>}
+          {mode && <p className="text-sm text-muted-foreground">{modeLabel(mode, language)}</p>}
         </div>
-        <Segmented label="Model details format" value={view} options={VIEW_OPTIONS} onChange={setView} />
+        <Segmented<View>
+          label={labels.detailsFormat}
+          value={view}
+          options={[
+            { value: "parameters", label: labels.parameters },
+            { value: "json", label: "JSON" },
+          ]}
+          onChange={setView}
+        />
       </CardHeader>
       <CardContent className="space-y-5">
         {details.isPending && (
           <p role="status" className="text-sm text-muted-foreground">
-            Loading model details…
+            {labels.loadingModel}
           </p>
         )}
         {details.isError && (
           <div className="flex flex-wrap items-center gap-2">
             <p role="alert" className="text-sm text-destructive">
-              Could not load the full model details.
+              {labels.modelError}
             </p>
             <Button variant="outline" size="sm" onClick={() => void details.refetch()} disabled={details.isFetching}>
-              Retry
+              {labels.retry}
             </Button>
           </div>
         )}
         {view === "json" ? (
           <pre
             tabIndex={0}
-            aria-label="Model configuration JSON"
+            aria-label={labels.jsonLabel}
             className="max-h-[32rem] overflow-auto rounded-lg bg-muted p-4 text-xs"
           >
             <code>{JSON.stringify(configuration, null, 2)}</code>
           </pre>
         ) : (
           <>
-            <section aria-labelledby="provider-model-capabilities" className="space-y-2">
+            <section aria-labelledby="provider-model-capabilities" className="space-y-3">
               <h3 id="provider-model-capabilities" className="font-medium">
-                Capabilities
+                {labels.capabilities}
               </h3>
-              {enabledCapabilities.length ? (
+              <ReasoningDetails reasoning={reasoning} labels={labels} />
+              {enabledCapabilities.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                   {enabledCapabilities.map((capability) => (
                     <Badge variant="secondary" key={capability}>
-                      {capability.slice(9).replaceAll("_", " ")}
+                      {capabilityLabel(capability, language)}
                     </Badge>
                   ))}
                 </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">No additional capabilities are listed for this model.</p>
-              )}
-              {reasoningEfforts && reasoningEfforts.length > 0 && (
-                <p className="text-sm text-muted-foreground">Reasoning effort levels: {reasoningEfforts.join(", ")}</p>
               )}
             </section>
             <section aria-labelledby="provider-model-parameters" className="space-y-2">
               <h3 id="provider-model-parameters" className="font-medium">
-                Request parameters
+                {labels.requestParameters}
               </h3>
               {parameters.length ? (
                 <Table aria-labelledby="provider-model-parameters">
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Parameter</TableHead>
-                      <TableHead className="min-w-20">Type</TableHead>
-                      <TableHead>Purpose</TableHead>
+                      <TableHead>{labels.parameter}</TableHead>
+                      <TableHead className="min-w-20">{labels.type}</TableHead>
+                      <TableHead>{labels.purpose}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {parameters.map(({ name, type, description }) => (
+                    {parameters.map(({ name, type, description, options, defaultValue, range }) => (
                       <TableRow key={name}>
-                        <TableCell className="whitespace-normal">
+                        <TableCell className="align-top whitespace-normal">
                           <code className="wrap-anywhere">{name}</code>
                         </TableCell>
-                        <TableCell className="break-normal whitespace-normal">{type}</TableCell>
-                        <TableCell className="whitespace-normal">{description}</TableCell>
+                        <TableCell className="align-top break-normal whitespace-normal">
+                          {type ?? labels.unknown}
+                        </TableCell>
+                        <TableCell className="align-top whitespace-normal">
+                          <p>{description ?? labels.unknown}</p>
+                          <dl className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                            <div className="flex flex-wrap gap-x-1">
+                              <dt className="font-medium">{labels.options}</dt>
+                              <dd className="text-muted-foreground wrap-anywhere">
+                                {options === null
+                                  ? labels.unknown
+                                  : options.length
+                                    ? options.map(String).join(", ")
+                                    : labels.unsupported}
+                              </dd>
+                            </div>
+                            <div className="flex flex-wrap gap-x-1">
+                              <dt className="font-medium">{labels.defaultValue}</dt>
+                              <dd className="text-muted-foreground wrap-anywhere">
+                                {defaultValue === null ? labels.unknown : String(defaultValue)}
+                              </dd>
+                            </div>
+                            <div className="flex flex-wrap gap-x-1">
+                              <dt className="font-medium">{labels.range}</dt>
+                              <dd className="text-muted-foreground wrap-anywhere">{range ?? labels.unknown}</dd>
+                            </div>
+                          </dl>
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
               ) : (
-                !details.isPending && (
-                  <p className="text-sm text-muted-foreground">
-                    The gateway does not list request parameters for this model and API mode.
-                  </p>
-                )
+                !details.isPending && <p className="text-sm text-muted-foreground">{labels.noParameters}</p>
               )}
             </section>
           </>
@@ -176,6 +275,8 @@ export default function ProviderConfigurationPage() {
   const [provider, setProvider] = useState("");
   const [modelId, setModelId] = useState("");
   const [view, setView] = useState<View>("parameters");
+  const [language, setLanguage] = useState<Language>("en");
+  const labels = copy[language];
   const models = catalog.data?.get(provider);
   const model = models?.find(({ id }) => id === modelId);
 
@@ -184,18 +285,26 @@ export default function ProviderConfigurationPage() {
       id,
       label:
         providers.data?.find(({ litellm_provider }) => litellm_provider === id)?.provider_display_name ??
-        (id === "minimax_image" ? "MiniMax Image" : id),
+        (id === "minimax_image" ? labels.imageProvider : id),
     }))
-    .sort((a, b) => a.label.localeCompare(b.label));
+    .sort((a, b) => a.label.localeCompare(b.label, language));
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 sm:px-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Provider Configuration</h1>
+    <div lang={language} className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">{labels.title}</h1>
+        <Segmented<Language>
+          label={labels.language}
+          value={language}
+          options={LANGUAGE_OPTIONS}
+          onChange={setLanguage}
+        />
+      </div>
       <Card>
         <CardContent className="space-y-5">
           <div className="space-y-2">
             <label htmlFor="configured-provider" className="block text-sm font-medium">
-              Provider
+              {labels.provider}
             </label>
             <NativeSelect
               id="configured-provider"
@@ -208,7 +317,7 @@ export default function ProviderConfigurationPage() {
               }}
             >
               <NativeSelectOption value="" disabled>
-                Select a provider
+                {labels.selectProvider}
               </NativeSelectOption>
               {providerOptions.map(({ id, label }) => (
                 <NativeSelectOption key={id} value={id}>
@@ -219,26 +328,26 @@ export default function ProviderConfigurationPage() {
           </div>
           {catalog.isPending && (
             <p role="status" className="text-sm text-muted-foreground">
-              Loading providers…
+              {labels.loadingProviders}
             </p>
           )}
           {catalog.isError && (
             <div className="flex flex-wrap items-center gap-2">
               <p role="alert" className="text-sm text-destructive">
-                Could not load the provider catalog.
+                {labels.providerError}
               </p>
               <Button variant="outline" size="sm" onClick={() => void catalog.refetch()} disabled={catalog.isFetching}>
-                Retry
+                {labels.retry}
               </Button>
             </div>
           )}
           {catalog.isSuccess && !providerOptions.length && (
-            <p className="text-sm text-muted-foreground">No model providers are configured.</p>
+            <p className="text-sm text-muted-foreground">{labels.noProviders}</p>
           )}
           {models && (
             <section aria-labelledby="provider-models" className="space-y-2">
               <h2 id="provider-models" className="text-sm font-medium">
-                Models
+                {labels.models}
               </h2>
               {models.length > 0 ? (
                 <div className="flex flex-wrap gap-2">
@@ -257,17 +366,16 @@ export default function ProviderConfigurationPage() {
                   ))}
                 </div>
               ) : (
-                <p className="text-sm text-muted-foreground">No models are listed for this provider.</p>
+                <p className="text-sm text-muted-foreground">{labels.noModels}</p>
               )}
             </section>
           )}
         </CardContent>
       </Card>
       {model ? (
-        <ModelDetails model={model} view={view} setView={setView} />
+        <ModelDetails model={model} language={language} view={view} setView={setView} />
       ) : (
-        models &&
-        models.length > 0 && <p className="text-sm text-muted-foreground">Select a model to view its configuration.</p>
+        models && models.length > 0 && <p className="text-sm text-muted-foreground">{labels.selectModel}</p>
       )}
     </div>
   );
