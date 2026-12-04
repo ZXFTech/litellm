@@ -228,6 +228,13 @@ const menuGroups: MenuGroup[] = [
         roles: rolesAllowedToViewWriteScopedPages,
       },
       {
+        key: "provider-configuration",
+        page: "provider-configuration",
+        label: "Provider Configuration",
+        icon: <Server {...ICON} />,
+        roles: rolesAllowedToViewWriteScopedPages,
+      },
+      {
         key: "agentic",
         page: "agentic",
         label: "Agentic",

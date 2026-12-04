@@ -251,6 +251,7 @@ describe("Sidebar (leftnav)", () => {
       "Virtual Keys",
       "Playground",
       "Models + Endpoints",
+      "Provider Configuration",
       "Agentic",
       "MCP Servers",
       "Guardrails",
@@ -685,6 +686,7 @@ describe("Sidebar (leftnav)", () => {
     expectHref("Virtual Keys", "/ui/api-keys");
     expectHref("Playground", "/ui/playground");
     expectHref("Models + Endpoints", "/ui/models-and-endpoints");
+    expectHref("Provider Configuration", "/ui/provider-configuration");
     expectHref("Usage", "/ui/usage");
     expectHref("API Reference", "/ui/api-reference");
     expectHref("Old Usage", "/ui/old-usage");
