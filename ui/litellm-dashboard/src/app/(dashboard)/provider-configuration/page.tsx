@@ -210,7 +210,7 @@ function ModelDetails({
                 <Table aria-labelledby="provider-model-parameters">
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{labels.parameter}</TableHead>
+                      <TableHead className="min-w-16">{labels.parameter}</TableHead>
                       <TableHead className="min-w-20">{labels.type}</TableHead>
                       <TableHead>{labels.purpose}</TableHead>
                     </TableRow>
