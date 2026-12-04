@@ -6,7 +6,15 @@ import { useProviderFields } from "@/app/(dashboard)/hooks/providers/useProvider
 import { Button } from "@/components/ui/button";
 import { ButtonFeedbackIcon } from "@/components/ui/button-feedback-icon";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  TABLE_FRAME_CLASS,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatModelModalities } from "@/lib/formatModelModalities";
 import { ApiError, extractProxyErrorMessage } from "@/lib/http/client";
@@ -68,8 +76,7 @@ function CatalogTable({ label, busy, children }: { label: string; busy: boolean;
         role: scrollable ? "region" : undefined,
         "aria-label": scrollable ? label : undefined,
         tabIndex: scrollable ? 0 : undefined,
-        className:
-          "max-h-[max(16rem,min(55vh,32rem))] overflow-auto scroll-pt-10 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+        className: `${TABLE_FRAME_CLASS} max-h-[max(16rem,min(55vh,32rem))] overflow-auto scroll-pt-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset`,
       }}
     >
       {children}

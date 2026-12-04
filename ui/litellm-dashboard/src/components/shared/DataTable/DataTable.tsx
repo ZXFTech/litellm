@@ -32,6 +32,7 @@ import { Fragment, useEffect, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   NUMERIC_CELL_CLASS,
+  TABLE_FRAME_CLASS,
   Table as TableRoot,
   TableBody,
   TableCell,
@@ -64,7 +65,7 @@ const dataTableRoot = cva("w-full", {
   variants: { fill: { true: "flex h-full min-h-0 flex-1 flex-col", false: null } },
 });
 
-const dataTableFrame = cva("overflow-hidden rounded-lg border border-border", {
+const dataTableFrame = cva(`overflow-hidden ${TABLE_FRAME_CLASS}`, {
   variants: { fill: { true: "flex min-h-0 flex-1 flex-col", false: null } },
 });
 

@@ -5,6 +5,7 @@ import * as React from "react";
 import { cn } from "@/lib/cva.config";
 
 const NUMERIC_CELL_CLASS = "text-right tabular-nums";
+export const TABLE_FRAME_CLASS = "rounded-lg border border-border";
 
 interface TableProps extends React.ComponentPropsWithoutRef<"table"> {
   containerProps?: React.ComponentProps<"div">;
