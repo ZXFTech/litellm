@@ -10,6 +10,8 @@ import ProviderConfigurationPage from "./page";
 const session = vi.hoisted(() => ({ isViewOnly: false }));
 const catalogModelWrite = vi.fn();
 const catalogProviderWrite = vi.fn();
+const catalogSyncRequest = vi.fn();
+let providerSaveGate: Promise<void> | undefined;
 const managedProvider = {
   id: "deepseek-source",
   provider: "deepseek",
@@ -62,6 +64,8 @@ const queuedRun = {
   model_count: null,
 } satisfies SyncRun;
 let completedManualRun: SyncRun | null;
+let failProviderOptions = false;
+let failCredentialOptions = false;
 
 vi.mock("@/app/(dashboard)/hooks/useAuthorized", () => ({
   default: () => ({ accessToken: "test-token", userId: "operator", userRole: "Admin", isViewOnly: session.isViewOnly }),
@@ -73,7 +77,11 @@ beforeEach(() => {
   session.isViewOnly = false;
   catalogModelWrite.mockClear();
   catalogProviderWrite.mockClear();
+  catalogSyncRequest.mockClear();
+  providerSaveGate = undefined;
   completedManualRun = null;
+  failProviderOptions = false;
+  failCredentialOptions = false;
   let providerProfile: ProviderProfile = managedProvider;
   let managedModels = [managedModel];
   let syncRuns: SyncRun[] = [completedRun];
@@ -81,6 +89,9 @@ beforeEach(() => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
     switch (url.pathname) {
       case "/public/providers/fields":
+        if (failProviderOptions) {
+          return Response.json({ detail: "Provider metadata temporarily unavailable" }, { status: 503 });
+        }
         return Response.json([
           {
             provider: "Anthropic",
@@ -104,6 +115,9 @@ beforeEach(() => {
       case "/tag/list":
         return Response.json({});
       case "/credentials":
+        if (failCredentialOptions) {
+          return Response.json({ detail: "Credentials temporarily unavailable" }, { status: 503 });
+        }
         return Response.json({
           credentials: [{ credential_name: "saved-deepseek", credential_info: { custom_llm_provider: "deepseek" } }],
         });
@@ -113,6 +127,7 @@ beforeEach(() => {
         if (!(input instanceof Request) || input.method !== "PUT") return new Response(null, { status: 404 });
         const body: { profile: SaveProvider } = await input.json();
         catalogProviderWrite(body);
+        await providerSaveGate;
         providerProfile = { ...providerProfile, ...body.profile, version: providerProfile.version + 1 };
         return Response.json(providerProfile);
       }
@@ -120,7 +135,7 @@ beforeEach(() => {
         return Response.json({
           data: [
             ...managedModels,
-            { ...managedModel, id: "missing-fixture", upstream_present: false },
+            { ...managedModel, id: "missing-fixture", mode: "constructor", upstream_present: false },
             { ...managedModel, id: "unverified-fixture", upstream_present: null, input_modalities: null },
           ],
         });
@@ -138,6 +153,7 @@ beforeEach(() => {
       }
       case "/provider-catalog/providers/deepseek-source/sync":
         if (input instanceof Request && input.method === "POST") {
+          catalogSyncRequest();
           syncRuns = [queuedRun, completedRun];
           return Response.json(queuedRun);
         }
@@ -338,11 +354,13 @@ it("shows the provider catalog status and model modalities in Chinese", async ()
 
   const listed = within(models.getByRole("row", { name: /deepseek-fixture/ }));
   expect(listed.getByRole("cell", { name: "已列出" })).toBeVisible();
+  expect(listed.getByRole("cell", { name: "对话" })).toBeVisible();
   expect(listed.getByRole("cell", { name: "文本、图像" })).toBeVisible();
   expect(listed.getByRole("cell", { name: "文本" })).toBeVisible();
 
   const missing = within(models.getByRole("row", { name: /missing-fixture/ }));
   expect(missing.getByRole("cell", { name: "未列出" })).toBeVisible();
+  expect(missing.getByRole("cell", { name: "constructor" })).toBeVisible();
   const unverified = within(models.getByRole("row", { name: /unverified-fixture/ }));
   expect(unverified.getByRole("cell", { name: "未核实" })).toBeVisible();
   expect(unverified.getByRole("cell", { name: "未知" })).toBeVisible();
@@ -356,7 +374,7 @@ it("saves a changed API Base only after confirmation and keeps the draft when ca
   const editProvider = await screen.findByRole("button", { name: "Edit provider" });
   await user.click(editProvider);
   const editor = within(await screen.findByRole("dialog", { name: "Edit provider" }));
-  expect(editor.getByRole("textbox", { name: "Display name" })).toHaveFocus();
+  await waitFor(() => expect(editor.getByRole("textbox", { name: "Display name" })).toHaveFocus());
   const apiBase = "https://api.deepseek.example/catalog";
   fireEvent.change(editor.getByRole("textbox", { name: "API Base" }), { target: { value: apiBase } });
   await user.click(editor.getByRole("button", { name: "Save" }));
@@ -425,6 +443,68 @@ it("keeps scheduling disabled until a sync credential is selected", async () => 
   );
 });
 
+it("lets a pending save finish after closing without dismissing a new editor", async () => {
+  const user = userEvent.setup();
+  const write = Promise.withResolvers<void>();
+  providerSaveGate = write.promise;
+  renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "provider-management" } });
+
+  await user.click(await screen.findByRole("button", { name: "Edit provider" }));
+  const editor = within(await screen.findByRole("dialog", { name: "Edit provider" }));
+  fireEvent.change(editor.getByRole("textbox", { name: "Display name" }), { target: { value: "Saved in background" } });
+  const save = editor.getByRole("button", { name: "Save" });
+  await user.click(save);
+  expect(await editor.findByRole("status")).toHaveTextContent("Saving…");
+  expect(save).toHaveFocus();
+  expect(save).toHaveAttribute("aria-disabled", "true");
+  await user.click(editor.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog", { name: "Edit provider" })).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Add provider" }));
+  const newDialog = await screen.findByRole("dialog", { name: "Add provider" });
+  const newName = within(newDialog).getByRole("textbox", { name: "Display name" });
+  fireEvent.change(newName, { target: { value: "New draft" } });
+  write.resolve();
+
+  expect(await screen.findByRole("option", { name: "Saved in background", hidden: true })).toBeInTheDocument();
+  expect(newDialog).toBeVisible();
+  expect(newName).toHaveValue("New draft");
+  expect(catalogProviderWrite).toHaveBeenCalledTimes(1);
+});
+
+it("reports unavailable provider and credential options and retries without clearing the draft", async () => {
+  failProviderOptions = true;
+  failCredentialOptions = true;
+  const user = userEvent.setup();
+  renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "provider-management" } });
+  await user.click(await screen.findByRole("button", { name: "Add provider" }));
+  const editor = within(await screen.findByRole("dialog", { name: "Add provider" }));
+  const provider = editor.getByRole("combobox", { name: "Provider" });
+  const credential = editor.getByRole("combobox", { name: "Sync credential" });
+  const name = editor.getByRole("textbox", { name: "Display name" });
+  const retryProviders = await editor.findByRole("button", { name: "Retry loading providers" });
+  expect(provider).toBeDisabled();
+  expect(provider).toHaveAccessibleDescription("Couldn't load providers");
+  expect(editor.getByRole("button", { name: "Save" })).toBeDisabled();
+  await waitFor(() => expect(name).toHaveFocus());
+
+  await user.type(name, "New catalog");
+  failProviderOptions = false;
+  await user.click(retryProviders);
+  await user.selectOptions(provider, await editor.findByRole("option", { name: "DeepSeek" }));
+  const retryCredentials = await editor.findByRole("button", { name: "Retry loading sync credentials" });
+  expect(credential).toBeDisabled();
+  expect(credential).toHaveAccessibleDescription("Couldn't load sync credentials");
+  expect(editor.queryByRole("option", { name: "None" })).not.toBeInTheDocument();
+
+  failCredentialOptions = false;
+  await user.click(retryCredentials);
+  await user.selectOptions(credential, await editor.findByRole("option", { name: "saved-deepseek" }));
+  expect(provider).toHaveValue("deepseek");
+  expect(credential).toHaveValue("saved-deepseek");
+  expect(name).toHaveValue("New catalog");
+});
+
 it("returns to the selected supplier and its own catalog after switching tabs", async () => {
   const user = userEvent.setup();
   renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "provider-management" } });
@@ -467,7 +547,10 @@ it("announces the manual run's queue and completion while retaining the catalog 
   await user.click(syncButton);
 
   await waitFor(() => expect(panel.getByRole("status")).toHaveTextContent("Queued"));
-  expect(syncButton).toBeDisabled();
+  expect(syncButton).toHaveFocus();
+  expect(syncButton).toHaveAttribute("aria-disabled", "true");
+  await user.keyboard("{Enter}");
+  expect(catalogSyncRequest).toHaveBeenCalledTimes(1);
   expect(panel.getByRole("button", { name: "deepseek-fixture" })).toBeVisible();
   expect(history.getByRole("cell", { name: "Queued" })).toBeVisible();
   expect(history.getByRole("cell", { name: "1 model synced" })).toBeVisible();

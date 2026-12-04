@@ -105,7 +105,8 @@ const CHINESE_CAPABILITY_NAMES: Readonly<Record<string, string>> = {
 };
 
 export function modeLabel(mode: string, language: Language) {
-  return (language === "zh-CN" ? CHINESE_MODE_NAMES[mode] : undefined) ?? mode.replaceAll("_", " ");
+  if (language === "zh-CN" && Object.hasOwn(CHINESE_MODE_NAMES, mode)) return CHINESE_MODE_NAMES[mode];
+  return mode.replaceAll("_", " ");
 }
 
 export function capabilityLabel(key: string, language: Language) {

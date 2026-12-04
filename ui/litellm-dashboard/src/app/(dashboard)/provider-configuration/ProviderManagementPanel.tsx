@@ -10,7 +10,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatModelModalities } from "@/lib/formatModelModalities";
 import { ApiError, extractProxyErrorMessage } from "@/lib/http/client";
-import { toast } from "@/lib/toast";
 import {
   listProviders,
   listProviderModels,
@@ -22,7 +21,7 @@ import {
   type SyncRun,
 } from "@/lib/providerCatalog";
 import { CatalogModelEditor, ProviderEditor } from "./ProviderCatalogEditors";
-import type { Language } from "./copy";
+import { modeLabel, type Language } from "./copy";
 import { managementCopy, type ManagementLabels } from "./managementCopy";
 
 function QueryError({ error, retry, labels }: { error: unknown; retry: () => void; labels: ManagementLabels }) {
@@ -145,7 +144,7 @@ function ProviderDetails({
   const manualRun = runs?.find(({ id }) => id === manualSync?.runId);
   const activeRun = manualRun && isActive(manualRun) ? manualRun : runs?.find(isActive);
   const latestRun = runs?.[0];
-  const resultRun = manualRun ?? (latestRun?.status === "failed" ? latestRun : undefined);
+  const resultRun = latestRun?.status === "failed" ? latestRun : manualRun;
   const busy = manualSync?.status === "pending" || sync.isPending || Boolean(activeRun);
   const syncError = manualSync?.error
     ? extractProxyErrorMessage(manualSync.error)
@@ -160,11 +159,6 @@ function ProviderDetails({
       : "";
   const syncProgress = activeRun ? labels[activeRun.status] : labels.syncSubmitting;
   const syncFeedback = busy ? syncProgress : syncError ?? syncSuccess;
-  const onSaved = () => {
-    setModelEditor(null);
-    void queryClient.invalidateQueries({ queryKey: providerCatalogKey });
-    toast.success(labels.saved);
-  };
 
   return (
     <>
@@ -180,6 +174,7 @@ function ProviderDetails({
                 type="button"
                 onClick={() => sync.mutate()}
                 disabled={!profile.credential_name || busy || historyDenied}
+                focusableWhenDisabled={busy}
                 aria-busy={busy}
               >
                 {labels.syncNow}
@@ -269,7 +264,7 @@ function ProviderDetails({
                     </Button>
                     {model.name !== model.id && <div className="text-muted-foreground">{model.name}</div>}
                   </TableCell>
-                  <TableCell>{model.mode ?? labels.unknown}</TableCell>
+                  <TableCell>{model.mode ? modeLabel(model.mode, language) : labels.unknown}</TableCell>
                   <TableCell>{formatModelModalities(model.input_modalities, language, labels.unknown)}</TableCell>
                   <TableCell>{formatModelModalities(model.output_modalities, language, labels.unknown)}</TableCell>
                   <TableCell>
@@ -305,7 +300,7 @@ function ProviderDetails({
           providerId={profile.id}
           labels={labels}
           onCancel={() => setModelEditor(null)}
-          onSaved={onSaved}
+          onSaved={() => setModelEditor(null)}
         />
       )}
       <Card>
@@ -366,9 +361,8 @@ export default function ProviderManagementPanel({
   onSelect: (id: string) => void;
 }) {
   const labels = managementCopy[language];
-  const { data: fields } = useProviderFields();
-  const { data: credentials } = useCredentials();
-  const queryClient = useQueryClient();
+  const fields = useProviderFields();
+  const credentials = useCredentials();
   const profiles = useQuery({
     queryKey: [...providerCatalogKey, "providers", userId],
     queryFn: ({ signal }) => listProviders(signal),
@@ -381,8 +375,6 @@ export default function ProviderManagementPanel({
   function onSaved(id: string) {
     onSelect(id);
     setEditor(null);
-    void queryClient.invalidateQueries({ queryKey: providerCatalogKey });
-    toast.success(labels.saved);
   }
 
   return (
@@ -437,8 +429,13 @@ export default function ProviderManagementPanel({
         <ProviderEditor
           key={`provider-editor-${editor.mode === "new" ? "new" : selected?.id}`}
           profile={editor.mode === "edit" ? selected : undefined}
-          providerOptions={fields ?? []}
-          credentials={credentials?.credentials ?? []}
+          providerOptions={fields}
+          credentials={{
+            data: isAccessDenied(credentials.error) ? undefined : credentials.data?.credentials,
+            isError: credentials.isError,
+            isFetching: credentials.isFetching,
+            refetch: () => void credentials.refetch(),
+          }}
           labels={labels}
           returnFocus={editor.opener}
           onCancel={() => setEditor(null)}

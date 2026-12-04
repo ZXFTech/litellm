@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import {
   AlertDialog,
@@ -20,7 +20,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { resolveLitellmProviderSlug } from "@/components/provider_info_helpers";
 import type { CredentialItem, ProviderCreateInfo } from "@/components/networking";
 import { extractProxyErrorMessage } from "@/lib/http/client";
+import { toast } from "@/lib/toast";
 import {
+  providerCatalogKey,
   saveCatalogModel,
   saveProvider,
   type CatalogModelDetails,
@@ -40,19 +42,94 @@ function EditorField({ label, children }: { label: string; children: (id: string
   );
 }
 
-function editorActions(labels: ManagementLabels, busy: boolean, onCancel: () => void, error?: string) {
+type EditorOptions<T> = {
+  data: readonly T[] | undefined;
+  isError: boolean;
+  isFetching: boolean;
+  refetch: () => void;
+};
+
+function OptionFeedback({
+  id,
+  options,
+  error,
+  retryLabel,
+  labels,
+}: {
+  id: string;
+  options: EditorOptions<unknown>;
+  error: string;
+  retryLabel: string;
+  labels: ManagementLabels;
+}) {
+  if (options.isError) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <FieldError id={id}>{error}</FieldError>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-label={retryLabel}
+          disabled={options.isFetching}
+          focusableWhenDisabled
+          aria-busy={options.isFetching}
+          onClick={options.refetch}
+        >
+          {labels.retry}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    !options.data && (
+      <FieldDescription id={id} role="status">
+        {labels.loading}
+      </FieldDescription>
+    )
+  );
+}
+
+function useSaveFeedback(labels: ManagementLabels, onCancel: () => void) {
+  const queryClient = useQueryClient();
+  const dismissed = useRef(false);
+
+  return {
+    onClose: () => {
+      dismissed.current = true;
+      onCancel();
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: providerCatalogKey });
+      toast.success(labels.saved);
+    },
+    onError: (error: Error) => {
+      if (dismissed.current) toast.error(labels.saveFailed, { description: extractProxyErrorMessage(error) });
+    },
+  };
+}
+
+function editorActions(
+  labels: ManagementLabels,
+  { busy, blocked, onClose, error }: { busy: boolean; blocked?: boolean; onClose: () => void; error?: string },
+) {
   return (
     <div className="space-y-2">
+      {busy && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {labels.saving}
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
-          {labels.cancel}
+        <Button type="button" variant="outline" onClick={onClose}>
+          {busy ? labels.close : labels.cancel}
         </Button>
-        <Button type="submit" disabled={busy}>
+        <Button type="submit" disabled={busy || blocked} focusableWhenDisabled={busy} aria-busy={busy}>
           {labels.save}
         </Button>
       </div>
@@ -88,8 +165,8 @@ export function ProviderEditor({
   onSaved,
 }: {
   profile?: ProviderProfile;
-  providerOptions: readonly ProviderCreateInfo[];
-  credentials: readonly CredentialItem[];
+  providerOptions: EditorOptions<ProviderCreateInfo>;
+  credentials: EditorOptions<CredentialItem>;
   labels: ManagementLabels;
   returnFocus?: HTMLElement | null;
   onCancel: () => void;
@@ -107,23 +184,34 @@ export function ProviderEditor({
   const providerField = useRef<HTMLSelectElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const cancelSourceChange = useRef<HTMLButtonElement>(null);
-  const credentialOptions = credentials.filter(({ credential_info }) => {
+  const providerItems = providerOptions.data ?? [];
+  const credentialOptions = (credentials.data ?? []).filter(({ credential_info }) => {
     const slug = credential_info?.custom_llm_provider;
     return typeof slug === "string" && resolveLitellmProviderSlug(slug) === provider;
   });
+  const canSave =
+    Boolean(provider) &&
+    (!credential ||
+      credential === profile?.credential_name ||
+      credentialOptions.some(({ credential_name }) => credential_name === credential));
+  const providerFeedback = !profile && (providerOptions.isError || !providerOptions.data);
+  const credentialFeedback = Boolean(provider) && (credentials.isError || !credentials.data);
+  const scheduleHelp = Boolean(credentials.data) && !credential;
+  const { onClose, onSuccess, onError } = useSaveFeedback(labels, onCancel);
   const mutation = useMutation({
     mutationFn: ({ providerId, body }: { providerId: string; body: SaveProvider }) => saveProvider(providerId, body),
-    onSuccess: (_, { providerId }) => onSaved(providerId),
+    onSuccess,
+    onError,
   });
 
   function save(body: SaveProvider) {
     id.current ??= localId();
-    mutation.mutate({ providerId: id.current, body });
+    mutation.mutate({ providerId: id.current, body }, { onSuccess: (_, { providerId }) => onSaved(providerId) });
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (mutation.isPending || sourceChange) return;
+    if (!canSave || mutation.isPending || sourceChange) return;
 
     const data = new FormData(event.currentTarget);
     const body = {
@@ -149,47 +237,59 @@ export function ProviderEditor({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !mutation.isPending && !sourceChange) onCancel();
+        if (!open && !sourceChange) onClose();
       }}
     >
       <DialogContent
         className="sm:max-w-2xl"
         showCloseButton={false}
-        initialFocus={profile ? nameField : providerField}
+        initialFocus={profile || !providerOptions.data ? nameField : providerField}
         finalFocus={returnFocus ? () => returnFocus : undefined}
       >
         <DialogHeader>
           <DialogTitle>{profile ? labels.editProvider : labels.addProvider}</DialogTitle>
         </DialogHeader>
-        <form className="space-y-4" aria-busy={mutation.isPending} onSubmit={submit}>
+        <form className="space-y-4" onSubmit={submit}>
           <div className="grid gap-4 sm:grid-cols-2">
             <EditorField label={labels.provider}>
               {(fieldId) => (
-                <NativeSelect
-                  id={fieldId}
-                  ref={providerField}
-                  className="w-full"
-                  value={provider}
-                  disabled={Boolean(profile)}
-                  required
-                  onChange={(event) => {
-                    setProvider(event.target.value);
-                    setCredential("");
-                  }}
-                >
-                  <NativeSelectOption value="" disabled>
-                    {labels.select}
-                  </NativeSelectOption>
-                  {profile &&
-                    !providerOptions.some(({ litellm_provider }) => litellm_provider === profile.provider) && (
-                      <NativeSelectOption value={profile.provider}>{profile.provider}</NativeSelectOption>
-                    )}
-                  {[...new Map(providerOptions.map((item) => [item.litellm_provider, item])).values()].map((item) => (
-                    <NativeSelectOption key={item.litellm_provider} value={item.litellm_provider}>
-                      {item.provider_display_name}
+                <>
+                  <NativeSelect
+                    id={fieldId}
+                    ref={providerField}
+                    className="w-full"
+                    value={provider}
+                    disabled={Boolean(profile) || !providerOptions.data}
+                    required
+                    aria-describedby={providerFeedback ? `${fieldId}-status` : undefined}
+                    onChange={(event) => {
+                      setProvider(event.target.value);
+                      setCredential("");
+                    }}
+                  >
+                    <NativeSelectOption value="" disabled>
+                      {labels.select}
                     </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                    {profile &&
+                      !providerItems.some(({ litellm_provider }) => litellm_provider === profile.provider) && (
+                        <NativeSelectOption value={profile.provider}>{profile.provider}</NativeSelectOption>
+                      )}
+                    {[...new Map(providerItems.map((item) => [item.litellm_provider, item])).values()].map((item) => (
+                      <NativeSelectOption key={item.litellm_provider} value={item.litellm_provider}>
+                        {item.provider_display_name}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                  {providerFeedback && (
+                    <OptionFeedback
+                      id={`${fieldId}-status`}
+                      options={providerOptions}
+                      error={labels.providerOptionsError}
+                      retryLabel={labels.retryProviders}
+                      labels={labels}
+                    />
+                  )}
+                </>
               )}
             </EditorField>
             <EditorField label={labels.providerName}>
@@ -200,25 +300,43 @@ export function ProviderEditor({
             </EditorField>
             <EditorField label={labels.credential}>
               {(fieldId) => (
-                <NativeSelect
-                  id={fieldId}
-                  className="w-full"
-                  name="credential_name"
-                  value={credential}
-                  aria-describedby={credential ? undefined : scheduleHelpId}
-                  onChange={(event) => setCredential(event.target.value)}
-                >
-                  <NativeSelectOption value="">{labels.noCredential}</NativeSelectOption>
-                  {profile?.credential_name &&
-                    !credentialOptions.some(({ credential_name }) => credential_name === profile.credential_name) && (
-                      <NativeSelectOption value={profile.credential_name}>{profile.credential_name}</NativeSelectOption>
-                    )}
-                  {credentialOptions.map(({ credential_name }) => (
-                    <NativeSelectOption key={credential_name} value={credential_name}>
-                      {credential_name}
+                <>
+                  <NativeSelect
+                    id={fieldId}
+                    className="w-full"
+                    name="credential_name"
+                    value={credential}
+                    disabled={!provider || !credentials.data}
+                    aria-describedby={
+                      credentialFeedback ? `${fieldId}-status` : scheduleHelp ? scheduleHelpId : undefined
+                    }
+                    onChange={(event) => setCredential(event.target.value)}
+                  >
+                    <NativeSelectOption value="">
+                      {provider && credentials.data ? labels.noCredential : labels.select}
                     </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                    {profile?.credential_name &&
+                      !credentialOptions.some(({ credential_name }) => credential_name === profile.credential_name) && (
+                        <NativeSelectOption value={profile.credential_name}>
+                          {profile.credential_name}
+                        </NativeSelectOption>
+                      )}
+                    {credentialOptions.map(({ credential_name }) => (
+                      <NativeSelectOption key={credential_name} value={credential_name}>
+                        {credential_name}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                  {credentialFeedback && (
+                    <OptionFeedback
+                      id={`${fieldId}-status`}
+                      options={credentials}
+                      error={labels.credentialOptionsError}
+                      retryLabel={labels.retryCredentials}
+                      labels={labels}
+                    />
+                  )}
+                </>
               )}
             </EditorField>
             <EditorField label={labels.interval}>
@@ -233,23 +351,23 @@ export function ProviderEditor({
                     step="1"
                     placeholder={labels.disabled}
                     disabled={!credential}
-                    aria-describedby={credential ? undefined : scheduleHelpId}
+                    aria-describedby={scheduleHelp ? scheduleHelpId : undefined}
                     value={credential ? interval : ""}
                     onChange={(event) => setInterval(event.target.value)}
                   />
-                  {!credential && (
+                  {scheduleHelp && (
                     <FieldDescription id={scheduleHelpId}>{labels.scheduleRequiresCredential}</FieldDescription>
                   )}
                 </>
               )}
             </EditorField>
           </div>
-          {editorActions(
-            labels,
-            mutation.isPending,
-            onCancel,
-            mutation.error ? extractProxyErrorMessage(mutation.error) : undefined,
-          )}
+          {editorActions(labels, {
+            busy: mutation.isPending,
+            blocked: !canSave,
+            onClose,
+            error: mutation.error ? extractProxyErrorMessage(mutation.error) : undefined,
+          })}
         </form>
         <AlertDialog
           open={sourceChange !== null}
@@ -324,10 +442,12 @@ export function CatalogModelEditor({
   const [invalid, setInvalid] = useState<{ capabilities: boolean; parameters: boolean } | null>(null);
   const capabilitiesField = useRef<HTMLTextAreaElement>(null);
   const parametersField = useRef<HTMLTextAreaElement>(null);
+  const { onClose, onSuccess, onError } = useSaveFeedback(labels, onCancel);
   const mutation = useMutation({
     mutationFn: ({ modelId, body }: { modelId: string; body: SaveCatalogModel }) =>
       saveCatalogModel(providerId, modelId, body),
-    onSuccess: onSaved,
+    onSuccess,
+    onError,
   });
 
   useEffect(() => {
@@ -336,6 +456,7 @@ export function CatalogModelEditor({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (mutation.isPending) return;
     const data = new FormData(event.currentTarget);
     const capabilities = capabilitiesSchema.safeParse(parseJson(value(data, "capabilities")));
     const parameters = parametersSchema.safeParse(parseJson(value(data, "parameters")));
@@ -364,17 +485,20 @@ export function CatalogModelEditor({
       onCancel();
       return;
     }
-    mutation.mutate({
-      modelId: model?.id ?? value(data, "model_id"),
-      body: { ...updates, version: model?.version ?? 0 },
-    });
+    mutation.mutate(
+      {
+        modelId: model?.id ?? value(data, "model_id"),
+        body: { ...updates, version: model?.version ?? 0 },
+      },
+      { onSuccess: onSaved },
+    );
   }
 
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !mutation.isPending) onCancel();
+        if (!open) onClose();
       }}
     >
       <DialogContent className="sm:max-w-2xl" showCloseButton={false}>
@@ -430,12 +554,11 @@ export function CatalogModelEditor({
               )}
             </EditorField>
           ))}
-          {editorActions(
-            labels,
-            mutation.isPending,
-            onCancel,
-            mutation.error ? extractProxyErrorMessage(mutation.error) : undefined,
-          )}
+          {editorActions(labels, {
+            busy: mutation.isPending,
+            onClose,
+            error: mutation.error ? extractProxyErrorMessage(mutation.error) : undefined,
+          })}
         </form>
       </DialogContent>
     </Dialog>
