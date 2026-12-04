@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { parseAsString, useQueryStates } from "nuqs";
+import { useQueryStates } from "nuqs";
 import { useQueryClient } from "@tanstack/react-query";
 import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import { useTeams } from "@/app/(dashboard)/hooks/teams/useTeams";
@@ -28,6 +28,7 @@ import AccessGroupBudgetsPanel from "@/app/(dashboard)/models-and-endpoints/pane
 import PriceDataPanel from "@/app/(dashboard)/models-and-endpoints/panels/PriceDataPanel";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ADD_MODEL_PREFILL_PARAMS } from "./addModelPrefill";
 
 const MODEL_TAB_SLUGS = [
   "add",
@@ -46,8 +47,6 @@ type ModelTabSlug = (typeof MODEL_TAB_SLUGS)[number];
 const BASE_TAB_KEY = "all-models";
 
 const TAB_KEYS = [BASE_TAB_KEY, ...MODEL_TAB_SLUGS] as const;
-
-const PREFILL_URL_PARAMS = { provider: parseAsString, litellm_model: parseAsString };
 
 const TAB_LABELS: Record<ModelTabSlug, string> = {
   add: "Add Model",
@@ -97,7 +96,7 @@ export default function ModelsAndEndpointsPage() {
   const { availableModelAccessGroups, allModelsOnProxy } = useModelDashboardData();
 
   const [requestedTab, setRequestedTab] = useUrlTab(TAB_KEYS, BASE_TAB_KEY);
-  const [, setPrefillParams] = useQueryStates(PREFILL_URL_PARAMS);
+  const [, setPrefillParams] = useQueryStates(ADD_MODEL_PREFILL_PARAMS);
   const [lastRefreshed, setLastRefreshed] = useState("");
 
   const isInternalUser = userRole && internalUserRoles.includes(userRole);

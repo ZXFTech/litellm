@@ -2,15 +2,24 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
+import { useQueryStates } from "nuqs";
 import { useState } from "react";
-import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import { useProviderFields } from "@/app/(dashboard)/hooks/providers/useProviderFields";
+import { useTeams } from "@/app/(dashboard)/hooks/teams/useTeams";
+import { useUISettings } from "@/app/(dashboard)/hooks/uiSettings/useUISettings";
+import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
+import { ADD_MODEL_PREFILL_PARAMS } from "@/app/(dashboard)/models-and-endpoints/addModelPrefill";
+import AddModelPanel from "@/app/(dashboard)/models-and-endpoints/panels/AddModelPanel";
 import { Segmented } from "@/app/(dashboard)/usage/_components/components/overview/Primitives";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useUrlTab } from "@/hooks/useUrlTab";
+import { canCreateModels } from "@/utils/modelPermissions";
+import { internalUserRoles } from "@/utils/roles";
 import {
   type CatalogModel,
   loadModelMetadata,
@@ -24,6 +33,10 @@ import { getReasoningCapabilities } from "./reasoningCapabilities";
 
 type View = "parameters" | "json";
 type Labels = (typeof copy)[Language];
+
+const PARAMETERS_TAB = "model-parameters";
+const API_KEY_TAB = "api-key-management";
+const TABS = [PARAMETERS_TAB, API_KEY_TAB] as const;
 
 const LANGUAGE_OPTIONS = [
   { value: "en", label: "English" },
@@ -265,12 +278,25 @@ function ModelDetails({
 }
 
 export default function ProviderConfigurationPage() {
-  const { accessToken, userId } = useAuthorized();
+  const { accessToken, userId, userRole, isViewOnly } = useAuthorized();
+  const { data: teams } = useTeams();
+  const { data: uiSettings } = useUISettings();
+  const canCreate = canCreateModels(
+    { userRole, userID: userId, isViewOnly },
+    {
+      teams: teams ?? null,
+      disabledForInternalUsers:
+        internalUserRoles.includes(userRole ?? "") && uiSettings?.values?.disable_model_add_for_internal_users === true,
+    },
+  );
+  const [requestedTab, setRequestedTab] = useUrlTab(TABS, PARAMETERS_TAB);
+  const [, setPrefillParams] = useQueryStates(ADD_MODEL_PREFILL_PARAMS);
+  const activeTab = canCreate ? requestedTab : PARAMETERS_TAB;
   const providers = useProviderFields();
   const catalog = useQuery({
     queryKey: ["provider-configuration", "catalog", userId],
     queryFn: ({ signal }) => loadProviderCatalog(signal),
-    enabled: Boolean(accessToken),
+    enabled: Boolean(accessToken) && activeTab === PARAMETERS_TAB,
   });
   const [provider, setProvider] = useState("");
   const [modelId, setModelId] = useState("");
@@ -289,8 +315,15 @@ export default function ProviderConfigurationPage() {
     }))
     .sort((a, b) => a.label.localeCompare(b.label, language));
 
+  const handleTabChange = (tab: string) => {
+    setRequestedTab(tab === API_KEY_TAB && canCreate ? API_KEY_TAB : PARAMETERS_TAB);
+    if (activeTab === API_KEY_TAB && tab !== API_KEY_TAB) {
+      void setPrefillParams(null);
+    }
+  };
+
   return (
-    <div lang={language} className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 sm:px-6">
+    <div lang={language} className="flex w-full flex-col gap-5 px-4 py-6 sm:px-12">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">{labels.title}</h1>
         <Segmented<Language>
@@ -300,83 +333,103 @@ export default function ProviderConfigurationPage() {
           onChange={setLanguage}
         />
       </div>
-      <Card>
-        <CardContent className="space-y-5">
-          <div className="space-y-2">
-            <label htmlFor="configured-provider" className="block text-sm font-medium">
-              {labels.provider}
-            </label>
-            <NativeSelect
-              id="configured-provider"
-              className="w-full sm:w-72"
-              value={provider}
-              disabled={providerOptions.length === 0}
-              onChange={(event) => {
-                setProvider(event.currentTarget.value);
-                setModelId("");
-              }}
-            >
-              <NativeSelectOption value="" disabled>
-                {labels.selectProvider}
-              </NativeSelectOption>
-              {providerOptions.map(({ id, label }) => (
-                <NativeSelectOption key={id} value={id}>
-                  {label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </div>
-          {catalog.isPending && (
-            <p role="status" className="text-sm text-muted-foreground">
-              {labels.loadingProviders}
-            </p>
-          )}
-          {catalog.isError && (
-            <div className="flex flex-wrap items-center gap-2">
-              <p role="alert" className="text-sm text-destructive">
-                {labels.providerError}
-              </p>
-              <Button variant="outline" size="sm" onClick={() => void catalog.refetch()} disabled={catalog.isFetching}>
-                {labels.retry}
-              </Button>
-            </div>
-          )}
-          {catalog.isSuccess && !providerOptions.length && (
-            <p className="text-sm text-muted-foreground">{labels.noProviders}</p>
-          )}
-          {models && (
-            <section aria-labelledby="provider-models" className="space-y-2">
-              <h2 id="provider-models" className="text-sm font-medium">
-                {labels.models}
-              </h2>
-              {models.length > 0 ? (
-                <div className="flex flex-wrap gap-2">
-                  {models.map(({ id }) => (
-                    <Button
-                      key={id}
-                      variant="outline"
-                      size="sm"
-                      aria-pressed={id === modelId}
-                      className="h-auto min-h-8 max-w-full whitespace-normal text-start aria-pressed:border-primary aria-pressed:text-primary"
-                      onClick={() => setModelId(id)}
-                    >
-                      {id === modelId && <Check aria-hidden="true" />}
-                      <span className="min-w-0 wrap-anywhere">{id}</span>
-                    </Button>
+      <Tabs value={activeTab} onValueChange={handleTabChange}>
+        <div className="border-b">
+          <TabsList variant="line" aria-label={labels.title}>
+            <TabsTrigger value={PARAMETERS_TAB}>{labels.modelParameters}</TabsTrigger>
+            {canCreate && <TabsTrigger value={API_KEY_TAB}>api key 管理</TabsTrigger>}
+          </TabsList>
+        </div>
+        <TabsContent value={PARAMETERS_TAB} className="w-full max-w-6xl space-y-5 pt-4">
+          <Card>
+            <CardContent className="space-y-5">
+              <div className="space-y-2">
+                <label htmlFor="configured-provider" className="block text-sm font-medium">
+                  {labels.provider}
+                </label>
+                <NativeSelect
+                  id="configured-provider"
+                  className="w-full sm:w-72"
+                  value={provider}
+                  disabled={providerOptions.length === 0}
+                  onChange={(event) => {
+                    setProvider(event.currentTarget.value);
+                    setModelId("");
+                  }}
+                >
+                  <NativeSelectOption value="" disabled>
+                    {labels.selectProvider}
+                  </NativeSelectOption>
+                  {providerOptions.map(({ id, label }) => (
+                    <NativeSelectOption key={id} value={id}>
+                      {label}
+                    </NativeSelectOption>
                   ))}
-                </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">{labels.noModels}</p>
+                </NativeSelect>
+              </div>
+              {catalog.isPending && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {labels.loadingProviders}
+                </p>
               )}
-            </section>
+              {catalog.isError && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p role="alert" className="text-sm text-destructive">
+                    {labels.providerError}
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void catalog.refetch()}
+                    disabled={catalog.isFetching}
+                  >
+                    {labels.retry}
+                  </Button>
+                </div>
+              )}
+              {catalog.isSuccess && !providerOptions.length && (
+                <p className="text-sm text-muted-foreground">{labels.noProviders}</p>
+              )}
+              {models && (
+                <section aria-labelledby="provider-models" className="space-y-2">
+                  <h2 id="provider-models" className="text-sm font-medium">
+                    {labels.models}
+                  </h2>
+                  {models.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {models.map(({ id }) => (
+                        <Button
+                          key={id}
+                          variant="outline"
+                          size="sm"
+                          aria-pressed={id === modelId}
+                          className="h-auto min-h-8 max-w-full whitespace-normal text-start aria-pressed:border-primary aria-pressed:text-primary"
+                          onClick={() => setModelId(id)}
+                        >
+                          {id === modelId && <Check aria-hidden="true" />}
+                          <span className="min-w-0 wrap-anywhere">{id}</span>
+                        </Button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">{labels.noModels}</p>
+                  )}
+                </section>
+              )}
+            </CardContent>
+          </Card>
+          {model ? (
+            <ModelDetails model={model} language={language} view={view} setView={setView} />
+          ) : (
+            models && models.length > 0 && <p className="text-sm text-muted-foreground">{labels.selectModel}</p>
           )}
-        </CardContent>
-      </Card>
-      {model ? (
-        <ModelDetails model={model} language={language} view={view} setView={setView} />
-      ) : (
-        models && models.length > 0 && <p className="text-sm text-muted-foreground">{labels.selectModel}</p>
-      )}
+        </TabsContent>
+        {canCreate && (
+          <TabsContent value={API_KEY_TAB} className="pt-4" lang="en">
+            <AddModelPanel />
+          </TabsContent>
+        )}
+      </Tabs>
     </div>
   );
 }

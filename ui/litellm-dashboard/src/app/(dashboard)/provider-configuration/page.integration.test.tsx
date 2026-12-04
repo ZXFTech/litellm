@@ -1,23 +1,47 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { renderWithProviders, screen, testQueryClient, waitFor, within } from "../../../../tests/test-utils";
 import ProviderConfigurationPage from "./page";
 
+const session = vi.hoisted(() => ({ isViewOnly: false }));
+
 vi.mock("@/app/(dashboard)/hooks/useAuthorized", () => ({
-  default: () => ({ accessToken: "test-token", userId: "operator" }),
+  default: () => ({ accessToken: "test-token", userId: "operator", userRole: "Admin", isViewOnly: session.isViewOnly }),
 }));
 
-afterEach(() => vi.unstubAllGlobals());
+vi.mock("next/navigation", () => ({ usePathname: () => "/ui/provider-configuration" }));
 
-it("translates the selected model in place and keeps its known and unknown values in JSON", async () => {
+beforeEach(() => {
+  session.isViewOnly = false;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
     switch (url.pathname) {
       case "/public/providers/fields":
+        return Response.json([
+          {
+            provider: "Anthropic",
+            provider_display_name: "Anthropic",
+            litellm_provider: "anthropic",
+            default_model_placeholder: "test-claude",
+            credential_fields: [{ key: "api_key", label: "API Key", field_type: "password", required: true }],
+          },
+        ]);
+      case "/team/list":
         return Response.json([]);
       case "/public/litellm_model_cost_map":
+      case "/get/ui_settings":
+      case "/tag/list":
         return Response.json({});
+      case "/credentials":
+        return Response.json({ credentials: [] });
+      case "/models":
+      case "/v1/models":
+        return Response.json({ data: [] });
+      case "/v2/guardrails/list":
+        return Response.json({ guardrails: [] });
+      case "/telemetry/ui_events/enabled":
+        return Response.json({ enabled: false });
       case "/model/info":
         return Response.json({
           data: [
@@ -31,14 +55,16 @@ it("translates the selected model in place and keeps its known and unknown value
         throw new Error(`Unexpected request to ${url.pathname}`);
     }
   });
+});
 
+afterEach(() => {
+  testQueryClient.clear();
+  vi.unstubAllGlobals();
+});
+
+it("translates the selected model in place and keeps its known and unknown values in JSON", async () => {
   const user = userEvent.setup();
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={client}>
-      <ProviderConfigurationPage />
-    </QueryClientProvider>,
-  );
+  renderWithProviders(<ProviderConfigurationPage />);
 
   const provider = await screen.findByRole("option", { name: "MiniMax Image" });
   await user.selectOptions(screen.getByRole("combobox", { name: "Provider" }), provider);
@@ -67,4 +93,44 @@ it("translates the selected model in place and keeps its known and unknown value
   await user.click(screen.getByRole("radio", { name: "English" }));
   expect(screen.getByRole("radio", { name: "JSON" })).toBeChecked();
   expect(screen.getByLabelText("Model configuration JSON")).toHaveTextContent('"model": "minimax_image/image-01"');
+});
+
+it("opens the complete Add Model form by keyboard and preserves the selected model on return", async () => {
+  const user = userEvent.setup();
+  const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+  renderWithProviders(<ProviderConfigurationPage />, {
+    searchParams: { provider: "anthropic", litellm_model: "test-claude" },
+    onUrlUpdate,
+  });
+
+  const provider = await screen.findByRole("option", { name: "MiniMax Image" });
+  await user.selectOptions(screen.getByRole("combobox", { name: "Provider" }), provider);
+  await user.click(await screen.findByRole("button", { name: "minimax_image/image-01" }));
+
+  const parametersTab = screen.getByRole("tab", { name: "Model Parameters" });
+  await user.click(parametersTab);
+  await user.keyboard("{ArrowRight}{Enter}");
+
+  const form = within(await screen.findByRole("tabpanel", { name: "api key 管理" }));
+  expect(form.getByRole("heading", { name: "Add Model" })).toBeVisible();
+  expect(form.getByRole("combobox", { name: "Existing Credentials" })).toBeVisible();
+  expect(await form.findByLabelText("API Key")).toBeVisible();
+  expect(form.getByRole("button", { name: "Test Connect" })).toBeVisible();
+  expect(form.getByRole("button", { name: "Add Model" })).toBeVisible();
+  await user.click(form.getByRole("button", { name: "Advanced Settings" }));
+  expect(form.getByRole("switch", { name: "Custom Pricing" })).toBeVisible();
+
+  await user.click(parametersTab);
+  expect(screen.getByRole("button", { name: "minimax_image/image-01" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.queryByRole("heading", { name: "Add Model" })).not.toBeInTheDocument();
+  await waitFor(() => expect(onUrlUpdate.mock.lastCall?.[0].searchParams.toString()).toBe(""));
+});
+
+it("keeps a view-only admin on model parameters when opening the API key tab URL", () => {
+  session.isViewOnly = true;
+  renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "api-key-management" } });
+
+  expect(screen.getByRole("tab", { name: "Model Parameters" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByRole("tab", { name: "api key 管理" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Add Model" })).not.toBeInTheDocument();
 });

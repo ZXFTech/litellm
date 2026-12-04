@@ -3,6 +3,7 @@ export type Language = "en" | "zh-CN";
 export const copy = {
   en: {
     title: "Provider Configuration",
+    modelParameters: "Model Parameters",
     language: "Page language",
     provider: "Provider",
     selectProvider: "Select a provider",
@@ -40,6 +41,7 @@ export const copy = {
   },
   "zh-CN": {
     title: "供应商配置",
+    modelParameters: "模型参数",
     language: "页面语言",
     provider: "供应商",
     selectProvider: "选择供应商",

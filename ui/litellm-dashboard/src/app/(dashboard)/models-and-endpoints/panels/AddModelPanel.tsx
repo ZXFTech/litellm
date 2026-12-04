@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { parseAsString, useQueryStates } from "nuqs";
+import { useQueryStates } from "nuqs";
 import { useQueryClient } from "@tanstack/react-query";
 import AddModelForm from "@/components/add_model/AddModelForm";
 import { handleAddModelSubmit } from "@/components/add_model/handle_add_model_submit";
@@ -18,10 +18,9 @@ import { useProviderFields } from "@/app/(dashboard)/hooks/providers/useProvider
 import { useTeams } from "@/app/(dashboard)/hooks/teams/useTeams";
 import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import { buildDecisionCatalog } from "@/lib/decisionModels";
+import { ADD_MODEL_PREFILL_PARAMS } from "../addModelPrefill";
 
 const INITIAL_VALUES: MountedFormValues = { litellm_credential_name: null };
-
-const PREFILL_URL_PARAMS = { provider: parseAsString, litellm_model: parseAsString };
 
 export default function AddModelPanel() {
   const { accessToken } = useAuthorized();
@@ -33,7 +32,7 @@ export default function AddModelPanel() {
   const { data: teams } = useTeams();
   const [selectedProvider, setSelectedProvider] = useState<string | null>(Providers.Anthropic);
   const [{ provider: prefillProviderSlug, litellm_model: prefillModel }, setPrefillParams] =
-    useQueryStates(PREFILL_URL_PARAMS);
+    useQueryStates(ADD_MODEL_PREFILL_PARAMS);
   const { data: providerMetadata } = useProviderFields();
   const prefillProvider = useMemo(
     () =>
