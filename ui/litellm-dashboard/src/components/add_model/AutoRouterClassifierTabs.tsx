@@ -1,3 +1,5 @@
+import { useMessages } from "@/i18n/locale";
+import { autoRouterCopy } from "./autoRouterCopy";
 import React, { useContext, useId } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
@@ -49,6 +51,7 @@ export function ClassifierOption({
   disabled?: boolean;
   unlimited?: boolean;
 }) {
+  const t = useMessages(autoRouterCopy);
   const state = useContext(AutoRouterAvailabilityContext);
   const allowance = state.data?.allowances.find((entry) => entry.key === feature);
   const fresh = !state.isPending && !state.isError && !state.isChecking;
@@ -62,7 +65,7 @@ export function ClassifierOption({
             {feature ? (
               <AutoRouterAllowanceLabel feature={feature} />
             ) : (
-              unlimited && <span className="shrink-0 text-xs leading-5 text-muted-foreground">Unlimited</span>
+              unlimited && <span className="shrink-0 text-xs leading-5 text-muted-foreground">{t("unlimited")}</span>
             )}
           </span>
           <span className={`text-xs leading-5 text-muted-foreground ${exhausted ? "pr-28" : ""}`}>{description}</span>
@@ -71,10 +74,10 @@ export function ClassifierOption({
       {fresh && exhausted && (
         <DropdownMenuItem
           render={<a href={AUTO_ROUTER_CONTACT_URL} target="_blank" rel="noopener noreferrer" />}
-          aria-label={`Talk to our team about ${label}`}
+          aria-label={t("talkAboutClassifier", { label })}
           className="absolute top-9 right-8 cursor-pointer px-0 py-0 text-xs leading-5 font-medium text-blue-600 focus:text-blue-600 hover:underline dark:text-blue-400 dark:focus:text-blue-400"
         >
-          Talk to our team
+          {t("contactTeam")}
         </DropdownMenuItem>
       )}
     </div>
@@ -98,6 +101,7 @@ export function ClassifierMenu({
   onValueChange: (value: string) => void;
   children: React.ReactNode;
 }) {
+  const t = useMessages(autoRouterCopy);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -109,7 +113,7 @@ export function ClassifierMenu({
         {feature ? (
           <AutoRouterAllowanceLabel feature={feature} />
         ) : (
-          <span className="text-xs text-muted-foreground">Unlimited</span>
+          <span className="text-xs text-muted-foreground">{t("unlimited")}</span>
         )}
         <ChevronDownIcon className="size-4 text-muted-foreground" />
       </DropdownMenuTrigger>
@@ -137,6 +141,7 @@ const AutoRouterClassifierTabs: React.FC<AutoRouterClassifierTabsProps> = ({
   judgeModel,
   decisionModel,
 }) => {
+  const t = useMessages(autoRouterCopy);
   const id = useId();
   const availability = useContext(AutoRouterAvailabilityContext);
   const classifierType = effectiveClassifierType(value);
@@ -171,19 +176,19 @@ const AutoRouterClassifierTabs: React.FC<AutoRouterClassifierTabsProps> = ({
       jev_classifier_config: { ...defaults, ...value.jev_classifier_config, provider, model: defaults.model },
     });
   };
-  const approachLabels: Partial<Record<ClassifierType, string>> = { capability: "Capability", llm_v2: "Fuse v2" };
+  const approachLabels: Partial<Record<ClassifierType, string>> = { capability: t("capability"), llm_v2: "Fuse v2" };
   const approachDescription: Partial<Record<ClassifierType, string>> = {
-    capability: "Use the efficient model when it is likely to succeed",
-    llm_v2: "Use the efficient model when its predicted quality is close enough to the capable model",
+    capability: t("efficientIfLikely"),
+    llm_v2: t("efficientClose"),
   };
   return (
     <div className="flex flex-col gap-4">
       <fieldset>
         <legend className="mb-4 flex w-full items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <h4 className="m-0 text-xl font-semibold text-foreground">Choose your classifier</h4>
-            <SimpleTooltip content="Choose how requests are evaluated and routed to your tiers">
-              <button type="button" aria-label="About classifiers" className="text-muted-foreground">
+            <h4 className="m-0 text-xl font-semibold text-foreground">{t("chooseClassifier")}</h4>
+            <SimpleTooltip content={t("chooseClassifierHelp")}>
+              <button type="button" aria-label={t("aboutClassifiers")} className="text-muted-foreground">
                 <Info className="size-4" />
               </button>
             </SimpleTooltip>
@@ -192,12 +197,12 @@ const AutoRouterClassifierTabs: React.FC<AutoRouterClassifierTabsProps> = ({
         </legend>
         <RadioGroup value={family} onValueChange={changeFamily} className="grid gap-3 sm:grid-cols-3">
           {[
-            { value: "heuristics", label: "Heuristics", description: "Classify locally, with no API call" },
-            { value: "llm", label: "LLM", description: "Use a judge model to choose a solver" },
+            { value: "heuristics", label: t("heuristicPlural"), description: t("localOnly") },
+            { value: "llm", label: "LLM", description: t("classifyWithJudge") },
             {
               value: "jev",
-              label: "Decisions Model",
-              description: "Use a decision model to choose a tier",
+              label: t("decisionsModel"),
+              description: t("classifyWithDecision"),
             },
           ].map((option) => (
             <Label
@@ -226,7 +231,7 @@ const AutoRouterClassifierTabs: React.FC<AutoRouterClassifierTabsProps> = ({
       {family === "jev" &&
         (decisionModel ?? (
           <div className="space-y-2">
-            <Label htmlFor={`${id}-decision-model`}>Decision model</Label>
+            <Label htmlFor={`${id}-decision-model`}>{t("decisionModel")}</Label>
             <Select
               items={[
                 { value: "jev", label: "Jev" },
@@ -249,49 +254,41 @@ const AutoRouterClassifierTabs: React.FC<AutoRouterClassifierTabsProps> = ({
             </Select>
           </div>
         ))}
-      {family === "custom" && (
-        <p className="text-sm text-muted-foreground">This router uses a custom classifier plugin</p>
-      )}
+      {family === "custom" && <p className="text-sm text-muted-foreground">{t("customClassifierPlugin")}</p>}
       {family === "heuristics" && (
         <div className="space-y-2">
-          <Label htmlFor={`${id}-heuristic`}>Heuristic</Label>
+          <Label htmlFor={`${id}-heuristic`}>{t("heuristic")}</Label>
           <ClassifierMenu
             id={`${id}-heuristic`}
-            label="Heuristic"
-            selectedLabel={classifierType === "heuristic_v2" ? "Heuristic v2" : "Rule-based"}
+            label={t("heuristic")}
+            selectedLabel={classifierType === "heuristic_v2" ? t("heuristicV2") : t("ruleBased")}
             feature={classifierType === "heuristic_v2" ? "heuristic_v2" : undefined}
             value={classifierType}
             onValueChange={(next) => {
               if (next === "heuristic" || next === "heuristic_v2") changeType(next);
             }}
           >
-            <ClassifierOption
-              value="heuristic"
-              label="Rule-based"
-              description="Score requests with local rules to choose a tier, with no API call"
-            />
+            <ClassifierOption value="heuristic" label={t("ruleBased")} description={t("localRulesHelp")} />
             <ClassifierOption
               value="heuristic_v2"
-              label="Heuristic v2"
-              description="Use calibrated probabilities to match requests to a tier, with no API call"
+              label={t("heuristicV2")}
+              description={t("calibratedHelp")}
               feature="heuristic_v2"
             />
           </ClassifierMenu>
           <p className="text-xs text-muted-foreground">
-            {classifierType === "heuristic_v2"
-              ? "Use calibrated probabilities to match requests to a tier"
-              : "Match requests using scoring rules. Choose or change tier models freely"}
+            {classifierType === "heuristic_v2" ? t("calibratedSimpleHelp") : t("scoringHelp")}
           </p>
         </div>
       )}
       {family === "llm" && judgeModel}
       {family === "llm" && (
         <div className="space-y-2">
-          <Label htmlFor={`${id}-approach`}>Routing approach</Label>
+          <Label htmlFor={`${id}-approach`}>{t("routingApproach")}</Label>
           <ClassifierMenu
             id={`${id}-approach`}
-            label="Routing approach"
-            selectedLabel={approachLabels[classifierType] ?? "Complexity"}
+            label={t("routingApproach")}
+            selectedLabel={approachLabels[classifierType] ?? t("complexity")}
             feature={isForecastClassifier(classifierType) ? classifierType : undefined}
             value={isForecastClassifier(classifierType) ? classifierType : "llm"}
             onValueChange={(next) => {
@@ -301,40 +298,30 @@ const AutoRouterClassifierTabs: React.FC<AutoRouterClassifierTabsProps> = ({
               }
             }}
           >
-            <ClassifierOption
-              value="llm"
-              label="Complexity"
-              description="Match task difficulty to a tier, then use one of that tier's models"
-            />
+            <ClassifierOption value="llm" label={t("complexity")} description={t("complexityHelp")} />
             {family === "llm" && (
               <>
                 <ClassifierOption
                   value="capability"
-                  label="Capability"
-                  description="Use the efficient model when it is likely to succeed; otherwise use the capable model"
+                  label={t("capability")}
+                  description={t("efficientIfLikelyElse")}
                   feature="capability"
                   disabled={hasCustomTiers}
                 />
                 <ClassifierOption
                   value="llm_v2"
                   label="Fuse v2"
-                  description="Use the efficient model when its predicted quality is close enough to the capable model"
+                  description={t("efficientClose")}
                   feature="llm_v2"
                   disabled={hasCustomTiers}
                 />
               </>
             )}
           </ClassifierMenu>
-          <p className="text-xs text-muted-foreground">
-            {approachDescription[classifierType] ?? "Match task difficulty to a tier"}
-          </p>
+          <p className="text-xs text-muted-foreground">{approachDescription[classifierType] ?? t("difficultyHelp")}</p>
         </div>
       )}
-      {hasCustomTiers && (
-        <p className="text-xs text-muted-foreground">
-          Restore standard tiers to use Heuristics, Capability, or Fuse v2
-        </p>
-      )}
+      {hasCustomTiers && <p className="text-xs text-muted-foreground">{t("restoreTiers")}</p>}
       {availability.data?.error && !availability.isChecking && (
         <div role="alert" className="space-y-1">
           <p className="text-sm text-destructive">{availability.data.error}</p>
@@ -343,9 +330,9 @@ const AutoRouterClassifierTabs: React.FC<AutoRouterClassifierTabsProps> = ({
       )}
       {availability.isError && (
         <p className="text-xs text-muted-foreground">
-          Could not check availability.{" "}
+          {t("availabilityError")}{" "}
           <button type="button" className="underline" onClick={() => availability.refetch?.()}>
-            Retry
+            {t("retry")}
           </button>
         </p>
       )}

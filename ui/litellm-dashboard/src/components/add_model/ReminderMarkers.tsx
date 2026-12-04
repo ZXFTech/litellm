@@ -1,3 +1,5 @@
+import { useMessages } from "@/i18n/locale";
+import { autoRouterCopy } from "./autoRouterCopy";
 import React from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,6 +12,7 @@ const ReminderMarkers: React.FC<{
   onChange: (value: ComplexityRouterConfigValue) => void;
   showValidationErrors?: boolean;
 }> = ({ value, onChange, showValidationErrors = false }) => {
+  const t = useMessages(autoRouterCopy);
   const markers = value.reminder_markers ?? [];
   const update = (index: number, patch: Partial<ReminderMarkerPair>) =>
     onChange({
@@ -36,7 +39,7 @@ const ReminderMarkers: React.FC<{
           <div className="flex items-end gap-2" key={index}>
             <div className="flex-1">
               <label className="mb-1 block text-sm font-medium" htmlFor={`reminder-marker-${index}-open`}>
-                Opening tag
+                {t("openingTag")}
               </label>
               <Input
                 id={`reminder-marker-${index}-open`}
@@ -47,7 +50,7 @@ const ReminderMarkers: React.FC<{
             </div>
             <div className="flex-1">
               <label className="mb-1 block text-sm font-medium" htmlFor={`reminder-marker-${index}-close`}>
-                Closing tag
+                {t("closingTag")}
               </label>
               <Input
                 id={`reminder-marker-${index}-close`}
@@ -73,7 +76,7 @@ const ReminderMarkers: React.FC<{
         onClick={() => onChange({ ...value, reminder_markers: [...markers, { open: "", close: "" }] })}
       >
         <Plus />
-        Add tag pair
+        {t("addTagPair")}
       </Button>
       {showValidationErrors && error && <p className="mt-2 text-xs text-destructive">{error}</p>}
     </div>

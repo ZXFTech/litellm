@@ -36,6 +36,108 @@ import {
   reloadModelCostMap,
   scheduleModelCostMapReload,
 } from "./networking";
+import { useAppLocale, useMessages } from "@/i18n/locale";
+
+const copy = {
+  en: {
+    revision: "Source revision:",
+    etag: "ETag:",
+    loadedAt: "Loaded at:",
+    workerNote:
+      "Reported by the worker that answered this request. Other workers pick up a reload on their next poll, and the Last run time is the latest reload any worker recorded",
+    reload: "Reload Price Data",
+    noToken: "No access token available",
+    reloadOk: "Price data reloaded successfully! {count} models updated.",
+    reloadError: "Failed to reload price data",
+    reloadRetry: "Failed to reload price data. Please try again.",
+    validHours: "Hours must be a whole number between 1 and 168",
+    scheduledToast: "Periodic reload scheduled for every {hours} hours",
+    scheduleError: "Failed to schedule periodic reload",
+    scheduleRetry: "Failed to schedule periodic reload. Please try again.",
+    cancelled: "Periodic reload cancelled successfully",
+    cancelError: "Failed to cancel periodic reload",
+    cancelRetry: "Failed to cancel periodic reload. Please try again.",
+    notScheduled: "Not scheduled",
+    ready: "Ready",
+    active: "Active",
+    hardRefresh: "Hard Refresh Price Data",
+    hardRefreshConfirm: "This will immediately fetch the latest pricing information from the remote source. Continue?",
+    no: "No",
+    yes: "Yes",
+    setSchedule: "Set Up Periodic Reload",
+    cancelSchedule: "Cancel Periodic Reload",
+    source: "Pricing Data Source",
+    remote: "Remote",
+    local: "Local",
+    modelCount: "Models loaded:",
+    loadedFrom: "Loaded from:",
+    attemptedUrl: "Attempted URL:",
+    fixedLocal: "Local mode forced via <code>LITELLM_LOCAL_MODEL_COST_MAP=True</code>",
+    fallback: "Fell back to local: {reason}",
+    scheduled: "Scheduled every {hours} hours",
+    noSchedule: "No periodic reload scheduled",
+    lastRun: "Last run:",
+    nextRun: "Next run:",
+    status: "Status:",
+    never: "Never",
+    scheduleDescription: "Set how often LiteLLM should fetch the latest pricing data from the remote source.",
+    scheduleLabel: "Set up automatic reload of price data every:",
+    interval: "Reload interval in hours",
+    hours: "hours",
+    schedulingHint: "This will automatically fetch the latest pricing data from the remote source every {hours} hours.",
+    cancel: "Cancel",
+    schedule: "Schedule",
+  },
+  "zh-CN": {
+    revision: "源版本：",
+    etag: "ETag：",
+    loadedAt: "加载时间：",
+    workerNote:
+      "此信息由处理本次请求的进程报告。其他进程将在下次轮询时应用更新，最近运行时间为所有进程中最后一次重载的时间。",
+    reload: "重新加载价格数据",
+    noToken: "没有可用的访问令牌",
+    reloadOk: "价格数据已重新加载，更新了 {count} 个模型。",
+    reloadError: "无法重新加载价格数据",
+    reloadRetry: "无法重新加载价格数据，请重试。",
+    validHours: "小时数必须为 1 到 168 之间的整数",
+    scheduledToast: "已安排每 {hours} 小时重新加载一次",
+    scheduleError: "无法设置定期重载",
+    scheduleRetry: "无法设置定期重载，请重试。",
+    cancelled: "已取消定期重载",
+    cancelError: "无法取消定期重载",
+    cancelRetry: "无法取消定期重载，请重试。",
+    notScheduled: "未安排",
+    ready: "就绪",
+    active: "运行中",
+    hardRefresh: "强制刷新价格数据",
+    hardRefreshConfirm: "这将立即从远程来源获取最新价格信息。继续吗？",
+    no: "否",
+    yes: "是",
+    setSchedule: "设置定期重载",
+    cancelSchedule: "取消定期重载",
+    source: "价格数据来源",
+    remote: "远程",
+    local: "本地",
+    modelCount: "已加载模型：",
+    loadedFrom: "加载来源：",
+    attemptedUrl: "尝试请求的地址：",
+    fixedLocal: "已通过 <code>LITELLM_LOCAL_MODEL_COST_MAP=True</code> 强制使用本地模式",
+    fallback: "已回退到本地数据：{reason}",
+    scheduled: "每 {hours} 小时重载一次",
+    noSchedule: "未设置定期重载",
+    lastRun: "最近运行：",
+    nextRun: "下次运行：",
+    status: "状态：",
+    never: "从未",
+    scheduleDescription: "设置 LiteLLM 从远程来源获取最新价格数据的频率。",
+    scheduleLabel: "设置自动重载价格数据的周期：",
+    interval: "重载间隔（小时）",
+    hours: "小时",
+    schedulingHint: "每 {hours} 小时自动从远程来源获取最新价格数据。",
+    cancel: "取消",
+    schedule: "设置计划",
+  },
+};
 
 interface ReloadStatus {
   scheduled: boolean;
@@ -96,64 +198,66 @@ const isValidReloadInterval = (value: number) => {
   return value >= 1 && value <= 168;
 };
 
-const formatDateTime = (dateTimeString: string | null) => {
-  if (!dateTimeString) return "Never";
+const formatDateTime = (dateTimeString: string, locale: string) => {
   const parsed = new Date(dateTimeString);
-  return Number.isNaN(parsed.getTime()) ? dateTimeString : parsed.toLocaleString();
+  return Number.isNaN(parsed.getTime()) ? dateTimeString : parsed.toLocaleString(locale);
 };
 
-const CostMapProvenanceRows: React.FC<{ sourceInfo: CostMapSourceInfo }> = ({ sourceInfo }) => (
-  <>
-    {sourceInfo.source_revision && (
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="text-muted-foreground">Source revision:</span>
-        <Tooltip>
-          <TooltipTrigger render={<code className="font-mono" />}>
-            {shortRevision(sourceInfo.source_revision)}
-          </TooltipTrigger>
-          <TooltipContent>{sourceInfo.source_revision}</TooltipContent>
-        </Tooltip>
-      </div>
-    )}
+const CostMapProvenanceRows: React.FC<{ sourceInfo: CostMapSourceInfo }> = ({ sourceInfo }) => {
+  const t = useMessages(copy);
+  const { locale } = useAppLocale();
+  return (
+    <>
+      {sourceInfo.source_revision && (
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="text-muted-foreground">{t("revision")}</span>
+          <Tooltip>
+            <TooltipTrigger render={<code className="font-mono" />}>
+              {shortRevision(sourceInfo.source_revision)}
+            </TooltipTrigger>
+            <TooltipContent>{sourceInfo.source_revision}</TooltipContent>
+          </Tooltip>
+        </div>
+      )}
 
-    {sourceInfo.etag && (
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="text-muted-foreground">ETag:</span>
-        <Tooltip>
-          <TooltipTrigger render={<code className="max-w-60 truncate font-mono" />}>{sourceInfo.etag}</TooltipTrigger>
-          <TooltipContent>{sourceInfo.etag}</TooltipContent>
-        </Tooltip>
-      </div>
-    )}
+      {sourceInfo.etag && (
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="text-muted-foreground">{t("etag")}</span>
+          <Tooltip>
+            <TooltipTrigger render={<code className="max-w-60 truncate font-mono" />}>{sourceInfo.etag}</TooltipTrigger>
+            <TooltipContent>{sourceInfo.etag}</TooltipContent>
+          </Tooltip>
+        </div>
+      )}
 
-    {sourceInfo.loaded_at && (
-      <div className="flex items-center justify-between text-xs">
-        <span className="text-muted-foreground">Loaded at:</span>
-        <span className="font-medium">{formatDateTime(sourceInfo.loaded_at)}</span>
-      </div>
-    )}
+      {sourceInfo.loaded_at && (
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-muted-foreground">{t("loadedAt")}</span>
+          <span className="font-medium">{formatDateTime(sourceInfo.loaded_at, locale)}</span>
+        </div>
+      )}
 
-    {sourceInfo.loaded_at && (
-      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Info className="size-3.5 shrink-0" />
-        <span>
-          Reported by the worker that answered this request. Other workers pick up a reload on their next poll, and the
-          Last run time is the latest reload any worker recorded
-        </span>
-      </div>
-    )}
-  </>
-);
+      {sourceInfo.loaded_at && (
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Info className="size-3.5 shrink-0" />
+          <span>{t("workerNote")}</span>
+        </div>
+      )}
+    </>
+  );
+};
 
 const PriceDataReload: React.FC<PriceDataReloadProps> = ({
   accessToken,
   onReloadSuccess,
-  buttonText = "Reload Price Data",
+  buttonText,
   showIcon = true,
   size = "middle",
   type = "primary",
   className = "",
 }) => {
+  const t = useMessages(copy);
+  const { locale } = useAppLocale();
   const [isLoading, setIsLoading] = useState(false);
   const [isScheduling, setIsScheduling] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
@@ -204,7 +308,7 @@ const PriceDataReload: React.FC<PriceDataReloadProps> = ({
 
   const handleHardRefresh = async () => {
     if (!accessToken) {
-      toast.fromError("No access token available");
+      toast.fromError(t("noToken"));
       return;
     }
 
@@ -213,16 +317,16 @@ const PriceDataReload: React.FC<PriceDataReloadProps> = ({
       const response = await reloadModelCostMap(accessToken);
 
       if (response.status === "success") {
-        toast.success(`Price data reloaded successfully! ${response.models_count || 0} models updated.`);
+        toast.success(t("reloadOk", { count: response.models_count || 0 }));
         onReloadSuccess?.();
         await fetchReloadStatus();
         await fetchSourceInfo();
       } else {
-        toast.fromError("Failed to reload price data");
+        toast.fromError(t("reloadError"));
       }
     } catch (error) {
       console.error("Error reloading price data:", error);
-      toast.fromError("Failed to reload price data. Please try again.");
+      toast.fromError(t("reloadRetry"));
     } finally {
       setIsLoading(false);
     }
@@ -230,13 +334,13 @@ const PriceDataReload: React.FC<PriceDataReloadProps> = ({
 
   const handleScheduleReload = async () => {
     if (!accessToken) {
-      toast.fromError("No access token available");
+      toast.fromError(t("noToken"));
       return;
     }
 
     const intervalHours = Number(hours);
     if (!isValidReloadInterval(intervalHours)) {
-      toast.fromError("Hours must be a whole number between 1 and 168");
+      toast.fromError(t("validHours"));
       return;
     }
 
@@ -245,15 +349,15 @@ const PriceDataReload: React.FC<PriceDataReloadProps> = ({
       const response = await scheduleModelCostMapReload(accessToken, intervalHours);
 
       if (response.status === "success") {
-        toast.success(`Periodic reload scheduled for every ${intervalHours} hours`);
+        toast.success(t("scheduledToast", { hours: intervalHours }));
         setShowScheduleModal(false);
         await fetchReloadStatus();
       } else {
-        toast.fromError("Failed to schedule periodic reload");
+        toast.fromError(t("scheduleError"));
       }
     } catch (error) {
       console.error("Error scheduling reload:", error);
-      toast.fromError("Failed to schedule periodic reload. Please try again.");
+      toast.fromError(t("scheduleRetry"));
     } finally {
       setIsScheduling(false);
     }
@@ -261,7 +365,7 @@ const PriceDataReload: React.FC<PriceDataReloadProps> = ({
 
   const handleCancelReload = async () => {
     if (!accessToken) {
-      toast.fromError("No access token available");
+      toast.fromError(t("noToken"));
       return;
     }
 
@@ -270,23 +374,23 @@ const PriceDataReload: React.FC<PriceDataReloadProps> = ({
       const response = await cancelModelCostMapReload(accessToken);
 
       if (response.status === "success") {
-        toast.success("Periodic reload cancelled successfully");
+        toast.success(t("cancelled"));
         await fetchReloadStatus();
       } else {
-        toast.fromError("Failed to cancel periodic reload");
+        toast.fromError(t("cancelError"));
       }
     } catch (error) {
       console.error("Error cancelling reload:", error);
-      toast.fromError("Failed to cancel periodic reload. Please try again.");
+      toast.fromError(t("cancelRetry"));
     } finally {
       setIsCancelling(false);
     }
   };
 
   const getStatusText = () => {
-    if (!reloadStatus?.scheduled) return "Not scheduled";
-    if (!reloadStatus.last_run) return "Ready";
-    return "Active";
+    if (!reloadStatus?.scheduled) return t("notScheduled");
+    if (!reloadStatus.last_run) return t("ready");
+    return t("active");
   };
 
   return (
@@ -310,18 +414,16 @@ const PriceDataReload: React.FC<PriceDataReloadProps> = ({
               ) : (
                 showIcon && <RefreshCw data-icon="inline-start" />
               )}
-              {buttonText}
+              {buttonText ?? t("reload")}
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Hard Refresh Price Data</AlertDialogTitle>
-                <AlertDialogDescription>
-                  This will immediately fetch the latest pricing information from the remote source. Continue?
-                </AlertDialogDescription>
+                <AlertDialogTitle>{t("hardRefresh")}</AlertDialogTitle>
+                <AlertDialogDescription>{t("hardRefreshConfirm")}</AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>No</AlertDialogCancel>
-                <AlertDialogAction onClick={handleHardRefresh}>Yes</AlertDialogAction>
+                <AlertDialogCancel>{t("no")}</AlertDialogCancel>
+                <AlertDialogAction onClick={handleHardRefresh}>{t("yes")}</AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
@@ -329,7 +431,7 @@ const PriceDataReload: React.FC<PriceDataReloadProps> = ({
           {!reloadStatus?.scheduled ? (
             <Button type="button" variant="outline" size={buttonSizes[size]} onClick={() => setShowScheduleModal(true)}>
               <Clock3 data-icon="inline-start" />
-              Set Up Periodic Reload
+              {t("setSchedule")}
             </Button>
           ) : (
             <Button
@@ -344,7 +446,7 @@ const PriceDataReload: React.FC<PriceDataReloadProps> = ({
               ) : (
                 <Ban data-icon="inline-start" />
               )}
-              Cancel Periodic Reload
+              {t("cancelSchedule")}
             </Button>
           )}
         </div>
@@ -354,23 +456,23 @@ const PriceDataReload: React.FC<PriceDataReloadProps> = ({
             <CardContent className="space-y-2">
               <div className="flex items-center gap-2">
                 {sourceInfo.source === "remote" ? <Cloud className="size-4" /> : <Database className="size-4" />}
-                <span className="text-sm font-medium">Pricing Data Source</span>
+                <span className="text-sm font-medium">{t("source")}</span>
                 <Badge variant="secondary" className="ml-auto uppercase">
-                  {sourceInfo.source === "remote" ? "Remote" : "Local"}
+                  {sourceInfo.source === "remote" ? t("remote") : t("local")}
                 </Badge>
               </div>
 
               <Separator />
 
               <div className="flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">Models loaded:</span>
-                <span className="font-medium">{sourceInfo.model_count.toLocaleString()}</span>
+                <span className="text-muted-foreground">{t("modelCount")}</span>
+                <span className="font-medium">{sourceInfo.model_count.toLocaleString(locale)}</span>
               </div>
 
               {sourceInfo.url && (
                 <div className="flex items-start justify-between gap-2 text-xs">
                   <span className="shrink-0 text-muted-foreground">
-                    {sourceInfo.source === "remote" ? "Loaded from:" : "Attempted URL:"}
+                    {sourceInfo.source === "remote" ? t("loadedFrom") : t("attemptedUrl")}
                   </span>
                   <Tooltip>
                     <TooltipTrigger render={<span className="max-w-60 truncate text-primary" />}>
@@ -386,16 +488,14 @@ const PriceDataReload: React.FC<PriceDataReloadProps> = ({
               {sourceInfo.is_env_forced && (
                 <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Info className="size-3.5 shrink-0" />
-                  <span>
-                    Local mode forced via <code>LITELLM_LOCAL_MODEL_COST_MAP=True</code>
-                  </span>
+                  <span>{t.rich("fixedLocal", { code: (content) => <code>{content}</code> })}</span>
                 </div>
               )}
 
               {sourceInfo.fallback_reason && (
                 <div className="flex items-start gap-1.5 rounded-md border border-destructive/30 bg-destructive/10 px-2 py-1.5 text-xs">
                   <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-destructive" />
-                  <span>Fell back to local: {sourceInfo.fallback_reason}</span>
+                  <span>{t("fallback", { reason: sourceInfo.fallback_reason })}</span>
                 </div>
               )}
             </CardContent>
@@ -408,27 +508,27 @@ const PriceDataReload: React.FC<PriceDataReloadProps> = ({
               {reloadStatus.scheduled ? (
                 <Badge variant="secondary">
                   <Clock3 />
-                  Scheduled every {reloadStatus.interval_hours} hours
+                  {t("scheduled", { hours: reloadStatus.interval_hours ?? "" })}
                 </Badge>
               ) : (
-                <p className="text-sm text-muted-foreground">No periodic reload scheduled</p>
+                <p className="text-sm text-muted-foreground">{t("noSchedule")}</p>
               )}
 
               <div className="flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">Last run:</span>
-                <span>{formatDateTime(reloadStatus.last_run)}</span>
+                <span className="text-muted-foreground">{t("lastRun")}</span>
+                <span>{reloadStatus.last_run ? formatDateTime(reloadStatus.last_run, locale) : t("never")}</span>
               </div>
 
               {reloadStatus.scheduled && (
                 <>
                   {reloadStatus.next_run && (
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-muted-foreground">Next run:</span>
-                      <span>{formatDateTime(reloadStatus.next_run)}</span>
+                      <span className="text-muted-foreground">{t("nextRun")}</span>
+                      <span>{formatDateTime(reloadStatus.next_run, locale)}</span>
                     </div>
                   )}
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Status:</span>
+                    <span className="text-muted-foreground">{t("status")}</span>
                     <Badge variant="outline">{getStatusText()}</Badge>
                   </div>
                 </>
@@ -440,35 +540,31 @@ const PriceDataReload: React.FC<PriceDataReloadProps> = ({
         <Dialog open={showScheduleModal} onOpenChange={setShowScheduleModal}>
           <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>Set Up Periodic Reload</DialogTitle>
-              <DialogDescription>
-                Set how often LiteLLM should fetch the latest pricing data from the remote source.
-              </DialogDescription>
+              <DialogTitle>{t("setSchedule")}</DialogTitle>
+              <DialogDescription>{t("scheduleDescription")}</DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
-              <p className="text-sm">Set up automatic reload of price data every:</p>
+              <p className="text-sm">{t("scheduleLabel")}</p>
               <InputGroup>
                 <InputGroupInput
                   type="number"
-                  aria-label="Reload interval in hours"
+                  aria-label={t("interval")}
                   min={1}
                   max={168}
                   value={hours}
                   onChange={(event) => setHours(event.target.value === "" ? "" : Number(event.target.value))}
                 />
-                <InputGroupAddon align="inline-end">hours</InputGroupAddon>
+                <InputGroupAddon align="inline-end">{t("hours")}</InputGroupAddon>
               </InputGroup>
-              <p className="text-sm text-muted-foreground">
-                This will automatically fetch the latest pricing data from the remote source every {hours} hours.
-              </p>
+              <p className="text-sm text-muted-foreground">{t("schedulingHint", { hours })}</p>
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setShowScheduleModal(false)}>
-                Cancel
+                {t("cancel")}
               </Button>
               <Button type="button" disabled={isScheduling} onClick={handleScheduleReload}>
                 {isScheduling && <LoaderCircle className="animate-spin" data-icon="inline-start" />}
-                Schedule
+                {t("schedule")}
               </Button>
             </DialogFooter>
           </DialogContent>

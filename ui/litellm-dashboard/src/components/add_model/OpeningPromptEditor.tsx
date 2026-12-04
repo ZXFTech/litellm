@@ -1,3 +1,5 @@
+import { useAppLocale, useMessages } from "@/i18n/locale";
+import { routerPromptMessages } from "./routerPromptMessages";
 import React, { useEffect, useState } from "react";
 import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import { getAutoRouterAssembledPromptCall } from "@/components/networking";
@@ -48,26 +50,27 @@ const BUILT_IN_PLACEHOLDER = `Classify the complexity of a user request into exa
 
 Judge the intellectual difficulty of answering correctly, not how short, long, or technical-sounding the request is.`;
 
-const COPY = {
-  custom: {
-    overridden:
-      "This router opens with your own instructions and calibration examples. Your tier definitions and the injection guard are still appended below them.",
-    default:
-      "Write the opening instructions and your own calibration examples. Your tier definitions and the injection guard are always appended below them.",
-    explainer:
-      "Your text is the opening of the classifier prompt, so it is where calibration examples of your own belong. The router appends your tier definitions and its injection guard underneath, and neither can be edited or removed from here. Edit the definitions themselves with Edit tiers above.",
-    placeholder: CUSTOM_PLACEHOLDER,
+const CHINESE_RUBRICS: typeof CLASSIFICATION_RUBRIC_DESCRIPTIONS = {
+  legacy: {
+    label: "旧版（未校准）",
+    description:
+      "加入校准示例前的分类标准，不含示范用例。早期路由器使用此标准，以保持层级判断和费用行为。常规工程请求可能较多落到成本最高的层级。",
   },
-  builtIn: {
-    overridden:
-      "This router opens with your own instructions and calibration examples in place of the base rubric's. Its tier criteria and the injection guard are still appended below them.",
-    default:
-      "The base rubric supplies the opening instructions and calibration examples. Customize them to write your own; the tier criteria and the injection guard are always appended below them.",
-    explainer:
-      "The base rubric decides the tier criteria and, until you write your own, the opening instructions and calibration examples. Your text replaces that opening and those examples. The router appends the four tier criteria and its injection guard underneath, and neither can be edited or removed from here. Rename the tiers with the display names above.",
-    placeholder: BUILT_IN_PLACEHOLDER,
+  agentic: {
+    label: "智能体",
+    description:
+      "将常规安装、构建、多文件编辑和标准调试归为中等层级，以减少常规工程任务被分配到成本最高的层级。适用于智能体、终端、编程助手或混合流量。",
   },
-} as const;
+  chat: {
+    label: "对话",
+    description: "移除工程示例，适用于只处理对话请求的路由器。",
+  },
+  business: {
+    label: "业务",
+    description:
+      "使用业务和销售示例及对应层级定义。常规撰写和总结归为中等，数据分析归为复杂，只有需要权衡冲突目标的决策归为推理。适用于销售、客户支持和市场拓展。",
+  },
+};
 
 const OpeningPromptEditor: React.FC<OpeningPromptEditorProps> = ({
   classificationPrompt,
@@ -76,6 +79,9 @@ const OpeningPromptEditor: React.FC<OpeningPromptEditorProps> = ({
   tierSource,
   contextWindowSize,
 }) => {
+  const t = useMessages(routerPromptMessages);
+  const { locale } = useAppLocale();
+  const rubrics = locale === "en" ? CLASSIFICATION_RUBRIC_DESCRIPTIONS : CHINESE_RUBRICS;
   const { accessToken } = useAuthorized();
   const [isOpen, setIsOpen] = useState(false);
   const [instructionDraft, setInstructionDraft] = useState("");
@@ -85,7 +91,10 @@ const OpeningPromptEditor: React.FC<OpeningPromptEditorProps> = ({
     { status: "loading" } | { status: "error" } | { status: "ready"; text: string }
   >({ status: "loading" });
   const isOverridden = Boolean(classificationPrompt?.trim() || classificationExamples?.trim());
-  const copy = COPY[tierSource.kind];
+  const customTiers = tierSource.kind === "custom";
+  const description = customTiers
+    ? t(isOverridden ? "customOverridden" : "customDefault")
+    : t(isOverridden ? "builtInOverridden" : "builtInDefault");
 
   // Depended on individually rather than through tierSource, whose object identity a parent render
   // rebuilds every time: the effect writes state, so an identity dep would refetch on its own write.
@@ -95,11 +104,10 @@ const OpeningPromptEditor: React.FC<OpeningPromptEditorProps> = ({
   // The dialog previews the rubric being considered, so the picker edits a draft the same way the two
   // text sections do. Writing straight through would survive Cancel and change the live classifier.
   const classificationRubric = isOpen ? rubricDraft ?? savedRubric : savedRubric;
-  const rubricSummary = savedRubric === undefined ? null : CLASSIFICATION_RUBRIC_DESCRIPTIONS[savedRubric];
+  const rubricSummary = savedRubric === undefined ? null : rubrics[savedRubric];
   // The trigger names what is saved; the dialog describes what is being previewed, so the two read
   // from different rubrics while a pick is still a draft.
-  const draftRubricSummary =
-    classificationRubric === undefined ? null : CLASSIFICATION_RUBRIC_DESCRIPTIONS[classificationRubric];
+  const draftRubricSummary = classificationRubric === undefined ? null : rubrics[classificationRubric];
 
   useEffect(() => {
     if (!isOpen || !accessToken) return;
@@ -153,12 +161,12 @@ const OpeningPromptEditor: React.FC<OpeningPromptEditorProps> = ({
     <div>
       {rubricSummary && (
         <p className="mb-1 text-xs text-muted-foreground">
-          {isOverridden ? `Custom opening on the ${rubricSummary.label} rubric` : `${rubricSummary.label} rubric`}
+          {t(isOverridden ? "withCustomOpening" : "withRubric", { rubric: rubricSummary.label })}
         </p>
       )}
       <div className="flex items-center gap-2">
         <Button type="button" size="sm" variant="outline" onClick={openEditor}>
-          {isOverridden ? "Edit custom prompt" : "Customize prompt"}
+          {t(isOverridden ? "editPrompt" : "customizePrompt")}
         </Button>
         {isOverridden && (
           <Button
@@ -173,25 +181,25 @@ const OpeningPromptEditor: React.FC<OpeningPromptEditorProps> = ({
               })
             }
           >
-            Reset to default
+            {t("reset")}
           </Button>
         )}
       </div>
-      <p className="mt-1 text-xs text-muted-foreground">{isOverridden ? copy.overridden : copy.default}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{description}</p>
 
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
           <DialogHeader>
-            <DialogTitle>Classifier prompt</DialogTitle>
+            <DialogTitle>{t("classifierPrompt")}</DialogTitle>
           </DialogHeader>
 
           {tierSource.kind === "builtIn" && (
             <div>
               <label className="text-sm font-medium" htmlFor="base-classification-rubric">
-                Base rubric
+                {t("baseRubric")}
               </label>
               <Select
-                items={Object.entries(CLASSIFICATION_RUBRIC_DESCRIPTIONS).map(([rubric, description]) => ({
+                items={Object.entries(rubrics).map(([rubric, description]) => ({
                   value: rubric,
                   label: description.label,
                 }))}
@@ -199,7 +207,7 @@ const OpeningPromptEditor: React.FC<OpeningPromptEditorProps> = ({
                 onValueChange={(rubric: ClassificationRubric | null) => rubric && setRubricDraft(rubric)}
                 disabled={Boolean(tierSource.rubricRestriction)}
               >
-                <SelectTrigger id="base-classification-rubric" aria-label="Base rubric" className="mt-1 w-full">
+                <SelectTrigger id="base-classification-rubric" aria-label={t("baseRubric")} className="mt-1 w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent
@@ -207,7 +215,7 @@ const OpeningPromptEditor: React.FC<OpeningPromptEditorProps> = ({
                   data-testid="base-rubric-menu"
                   style={{ width: "24rem", maxWidth: "calc(100vw - 2rem)" }}
                 >
-                  {Object.entries(CLASSIFICATION_RUBRIC_DESCRIPTIONS).map(([rubric, description]) => (
+                  {Object.entries(rubrics).map(([rubric, description]) => (
                     <SelectItem key={rubric} value={rubric}>
                       {description.label}
                     </SelectItem>
@@ -220,60 +228,51 @@ const OpeningPromptEditor: React.FC<OpeningPromptEditorProps> = ({
             </div>
           )}
 
-          <p className="text-sm text-muted-foreground">{copy.explainer}</p>
+          <p className="text-sm text-muted-foreground">{t(customTiers ? "customExplainer" : "builtInExplainer")}</p>
 
           <div className="mt-3 space-y-4">
             <div>
               <label className="text-sm font-medium" htmlFor="classification-instructions">
-                Classification instructions
+                {t("classificationInstructions")}
               </label>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Explain what the classifier should judge. Tier definitions are managed separately below.
-              </p>
+              <p className="mt-1 text-xs text-muted-foreground">{t("classificationHelp")}</p>
               <Textarea
                 id="classification-instructions"
                 value={instructionDraft}
                 onChange={(e) => setInstructionDraft(e.target.value)}
                 rows={5}
-                placeholder={copy.placeholder}
-                aria-label="Classification instructions"
+                placeholder={customTiers ? CUSTOM_PLACEHOLDER : BUILT_IN_PLACEHOLDER}
+                aria-label={t("classificationInstructions")}
                 className="mt-2 font-mono text-xs"
               />
             </div>
 
             <div>
               <label className="text-sm font-medium" htmlFor="calibration-examples">
-                Calibration examples
+                {t("calibrationExamples")}
               </label>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Show representative requests and the tier they should receive. The router adds these after its tier
-                definitions.
-              </p>
+              <p className="mt-1 text-xs text-muted-foreground">{t("calibrationHelp")}</p>
               <Textarea
                 id="calibration-examples"
                 value={exampleDraft}
                 onChange={(e) => setExampleDraft(e.target.value)}
                 rows={6}
                 placeholder={'- "what is the capital of France?" -> SIMPLE'}
-                aria-label="Calibration examples"
+                aria-label={t("calibrationExamples")}
                 className="mt-2 font-mono text-xs"
               />
             </div>
           </div>
 
           <div className="mt-3">
-            <p className="text-xs font-medium">What this router sends</p>
+            <p className="text-xs font-medium">{t("routerSends")}</p>
             {preview.status === "loading" && (
-              <p className="mt-1 text-xs text-muted-foreground">Loading the assembled prompt…</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t("loadingAssembled")}</p>
             )}
-            {preview.status === "error" && (
-              <p className="mt-1 text-xs text-muted-foreground">
-                Could not load the assembled prompt. Your text is still saved as written.
-              </p>
-            )}
+            {preview.status === "error" && <p className="mt-1 text-xs text-muted-foreground">{t("assembledFailed")}</p>}
             {preview.status === "ready" && (
               <pre
-                aria-label="Assembled classifier prompt"
+                aria-label={t("assembledPrompt")}
                 className="mt-1 overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap text-muted-foreground"
               >
                 {preview.text}
@@ -283,10 +282,10 @@ const OpeningPromptEditor: React.FC<OpeningPromptEditorProps> = ({
 
           <DialogFooter className="mt-4">
             <Button type="button" variant="outline" onClick={() => setIsOpen(false)}>
-              Cancel
+              {t("cancel")}
             </Button>
             <Button type="button" onClick={handleSave}>
-              Save prompt
+              {t("save")}
             </Button>
           </DialogFooter>
         </DialogContent>

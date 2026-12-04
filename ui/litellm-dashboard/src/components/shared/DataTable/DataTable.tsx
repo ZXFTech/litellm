@@ -41,8 +41,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { cn, cva } from "@/lib/cva.config";
+import { useMessages } from "@/i18n/locale";
 
 import "./columnMeta";
+import { dataTableCopy } from "./dataTableCopy";
 import { DataTablePagination, DEFAULT_PAGE_SIZE_OPTIONS } from "./DataTablePagination";
 import type {
   ColumnPinnedSide,
@@ -352,13 +354,14 @@ function MessageRow({
 }
 
 function DefaultEmptyState() {
+  const t = useMessages(dataTableCopy);
   return (
     <div className="flex flex-col items-center gap-1 py-6">
       <div className="mb-1 flex size-10 items-center justify-center rounded-lg bg-muted">
         <SearchX className="size-5 text-muted-foreground" />
       </div>
-      <div className="text-sm font-medium text-foreground">No results</div>
-      <div className="text-sm text-muted-foreground">No rows match your search or filters.</div>
+      <div className="text-sm font-medium text-foreground">{t("noResults")}</div>
+      <div className="text-sm text-muted-foreground">{t("noMatchingRows")}</div>
     </div>
   );
 }
@@ -595,11 +598,12 @@ function useSettledPageClamp<TData extends RowData>(table: Table<TData>, options
 }
 
 export function DataTable<TData extends RowData, TValue>(props: DataTableProps<TData, TValue>) {
+  const t = useMessages(dataTableCopy);
   const resolved: DataTableResolvedProps<TData, TValue> = props;
 
   const {
     isLoading = false,
-    loadingMessage = "Loading…",
+    loadingMessage,
     skeletonRowCount = 8,
     noDataMessage,
     paginationMode = "none",
@@ -654,7 +658,7 @@ export function DataTable<TData extends RowData, TValue>(props: DataTableProps<T
           rowCount={skeletonRowCount}
           columns={table.getVisibleLeafColumns()}
           size={size}
-          message={loadingMessage}
+          message={loadingMessage ?? t("loading")}
         />
       );
     }

@@ -42,6 +42,55 @@ import {
   type AuthMethod,
 } from "./credential_federation";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useMessages } from "@/i18n/locale";
+
+const copy = {
+  en: {
+    apiKey: "API key",
+    federation: "Workload identity federation",
+    edit: "Edit Credential",
+    addTitle: "Add New Credential",
+    name: "Credential Name:",
+    requiredName: "Credential name is required",
+    namePlaceholder: "Unique name that models reference this credential by",
+    displayName: "Display Name:",
+    displayPlaceholder: "e.g. Production OpenAI",
+    provider: "Provider:",
+    providerHint: "Helper to auto-populate provider specific fields",
+    required: "Required",
+    selectProvider: "Select a provider",
+    authentication: "Authentication:",
+    authHint:
+      "Workload identity federation exchanges an identity token for a short-lived access token from the provider, so no API key is stored.",
+    helpHint: "Get help on our github",
+    help: "Need Help?",
+    cancel: "Cancel",
+    update: "Update Credential",
+    add: "Add Credential",
+  },
+  "zh-CN": {
+    apiKey: "API 密钥",
+    federation: "工作负载身份联合",
+    edit: "编辑凭据",
+    addTitle: "添加新凭据",
+    name: "凭据名称",
+    requiredName: "请输入凭据名称",
+    namePlaceholder: "模型引用此凭据时使用的唯一名称",
+    displayName: "显示名称",
+    displayPlaceholder: "例如：生产环境 OpenAI",
+    provider: "供应商",
+    providerHint: "选择供应商后自动填入对应的字段",
+    required: "必填",
+    selectProvider: "选择供应商",
+    authentication: "认证方式",
+    authHint: "工作负载身份联合会向供应商换取短期访问令牌，无需保存 API 密钥。",
+    helpHint: "在 GitHub 上寻求帮助",
+    help: "需要帮助？",
+    cancel: "取消",
+    update: "更新凭据",
+    add: "添加凭据",
+  },
+};
 
 const providerOptions: SearchSelectOption[] = Object.entries(Providers).map(([providerEnum, providerDisplayName]) => ({
   label: providerDisplayName,
@@ -52,11 +101,6 @@ const providerOptions: SearchSelectOption[] = Object.entries(Providers).map(([pr
 const AUTH_METHOD_SELECT_ID = "credential_auth_method";
 const API_KEY_FIELDS: readonly string[] = ["api_key"];
 const NO_HIDDEN_FIELDS: readonly string[] = [];
-
-const authMethodItems: { value: AuthMethod; label: string }[] = [
-  { value: "api_key", label: "API key" },
-  { value: "federation", label: "Workload identity federation" },
-];
 
 interface CredentialModalProps {
   open: boolean;
@@ -84,6 +128,11 @@ export default function CredentialModal({
   initialAuthTypeId,
   providerLocked = false,
 }: CredentialModalProps) {
+  const t = useMessages(copy);
+  const authMethodItems: { value: AuthMethod; label: string }[] = [
+    { value: "api_key", label: t("apiKey") },
+    { value: "federation", label: t("federation") },
+  ];
   const isEdit = mode === "edit";
   const [selectedProvider, setSelectedProvider] = useState<string | null>(
     (existingCredential?.credential_info.custom_llm_provider as Providers) ?? initialProvider ?? Providers.OpenAI,
@@ -163,7 +212,7 @@ export default function CredentialModal({
     <Dialog open={open} onOpenChange={(open) => !open && closeAndReset()}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[600px]">
         <DialogHeader>
-          <DialogTitle>{isEdit ? "Edit Credential" : "Add New Credential"}</DialogTitle>
+          <DialogTitle>{isEdit ? t("edit") : t("addTitle")}</DialogTitle>
         </DialogHeader>
         <FormProvider {...form}>
           <MountedFormProvider value={{ control: form.control, registry }}>
@@ -174,10 +223,10 @@ export default function CredentialModal({
               }}
             >
               <MountedFormField
-                label="Credential Name:"
+                label={t("name")}
                 name="credential_name"
                 required
-                rules={{ validate: { required: requiredRule("Credential name is required") } }}
+                rules={{ validate: { required: requiredRule(t("requiredName")) } }}
                 className="mb-4"
               >
                 {(control) => (
@@ -186,35 +235,35 @@ export default function CredentialModal({
                     value={typeof control.value === "string" ? control.value : ""}
                     onChange={control.onChange}
                     onBlur={control.onBlur}
-                    placeholder="Unique name that models reference this credential by"
+                    placeholder={t("namePlaceholder")}
                     disabled={isEdit}
                   />
                 )}
               </MountedFormField>
 
-              <MountedFormField label="Display Name:" name="display_name" className="mb-4">
+              <MountedFormField label={t("displayName")} name="display_name" className="mb-4">
                 {(control) => (
                   <Input
                     id={control.id}
                     value={typeof control.value === "string" ? control.value : ""}
                     onChange={control.onChange}
                     onBlur={control.onBlur}
-                    placeholder="e.g. Production OpenAI"
+                    placeholder={t("displayPlaceholder")}
                   />
                 )}
               </MountedFormField>
 
               <MountedFormField
-                label={labelWithHint("Provider:", "Helper to auto-populate provider specific fields")}
+                label={labelWithHint(t("provider"), t("providerHint"))}
                 name="custom_llm_provider"
                 required
-                rules={{ validate: { required: requiredRule("Required") } }}
+                rules={{ validate: { required: requiredRule(t("required")) } }}
                 className="mb-4"
               >
                 {(control) => (
                   <SearchSelect
                     inputId={control.id}
-                    placeholder="Select a provider"
+                    placeholder={t("selectProvider")}
                     options={providerOptions}
                     value={typeof control.value === "string" ? control.value : null}
                     disabled={providerLocked}
@@ -229,10 +278,7 @@ export default function CredentialModal({
               {federatedProviderOf(selectedProvider) !== null && (
                 <div className="mb-4 flex flex-col gap-2">
                   <label htmlFor={AUTH_METHOD_SELECT_ID} className="text-sm font-medium">
-                    {labelWithHint(
-                      "Authentication:",
-                      "Workload identity federation exchanges an identity token for a short-lived access token from the provider, so no API key is stored.",
-                    )}
+                    {labelWithHint(t("authentication"), t("authHint"))}
                   </label>
                   <Select
                     items={authMethodItems}
@@ -271,17 +317,17 @@ export default function CredentialModal({
               <InternalIssuerJwks panel={jwksPanelFor(existingCredential, selection)} />
 
               <div className="flex justify-between items-center">
-                <SimpleTooltip content="Get help on our github">
+                <SimpleTooltip content={t("helpHint")}>
                   <a href="https://github.com/BerriAI/litellm/issues" className="text-sm text-primary hover:underline">
-                    Need Help?
+                    {t("help")}
                   </a>
                 </SimpleTooltip>
 
                 <div>
                   <Button variant="outline" className="mr-2.5" onClick={closeAndReset}>
-                    Cancel
+                    {t("cancel")}
                   </Button>
-                  <Button type="submit">{isEdit ? "Update Credential" : "Add Credential"}</Button>
+                  <Button type="submit">{isEdit ? t("update") : t("add")}</Button>
                 </div>
               </div>
             </form>

@@ -18,11 +18,13 @@ import { useProviderFields } from "@/app/(dashboard)/hooks/providers/useProvider
 import { useTeams } from "@/app/(dashboard)/hooks/teams/useTeams";
 import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import { buildDecisionCatalog } from "@/lib/decisionModels";
+import { useAppLocale } from "@/i18n/locale";
 import { ADD_MODEL_PREFILL_PARAMS } from "../addModelPrefill";
 
 const INITIAL_VALUES: MountedFormValues = { litellm_credential_name: null };
 
 export default function AddModelPanel({ hideInlineApiKey = false }: { hideInlineApiKey?: boolean }) {
+  const { locale } = useAppLocale();
   const { accessToken } = useAuthorized();
   const form = useForm<MountedFormValues>({ mode: "onChange", defaultValues: INITIAL_VALUES });
   const registry = useMountRegistry();
@@ -83,6 +85,7 @@ export default function AddModelPanel({ hideInlineApiKey = false }: { hideInline
         },
       },
       refresh,
+      locale,
     );
     return true;
   };

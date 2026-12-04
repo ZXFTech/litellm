@@ -86,16 +86,3 @@ export const connectFlowReducer = (state: ConnectFlowState, event: ConnectFlowEv
       return state.kind === "awaiting" ? { kind: "failed", attempt: state.attempt, reason: "expired" } : state;
   }
 };
-
-export const failureMessage = (state: Extract<ConnectFlowState, { kind: "failed" }>): string => {
-  switch (state.reason) {
-    case "expired":
-      return "The device code expired before it was approved. Start again to get a new code.";
-    case "denied":
-      return "The request was denied on GitHub. Start again if this was a mistake.";
-    case "no_copilot_seat":
-      return "This GitHub account does not have GitHub Copilot access, so nothing was saved.";
-    case "error":
-      return state.message ?? "Something went wrong while connecting to GitHub.";
-  }
-};

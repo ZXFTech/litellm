@@ -1,3 +1,5 @@
+import { useMessages } from "@/i18n/locale";
+import { autoRouterCopy } from "./autoRouterCopy";
 import { AutoRouterAvailabilityContext, useAutoRouterAvailability } from "./AutoRouterAvailability";
 import { decisionDeploymentName } from "./jev_classifier_config";
 import DecisionModelSelect from "./DecisionModelSelect";
@@ -101,18 +103,20 @@ type PresetAvailability =
   | { kind: "unverifiable" }
   | { kind: "missing_models"; models: readonly string[] };
 
+type AutoRouterTranslate = ReturnType<typeof useMessages<keyof typeof autoRouterCopy.en>>;
+
 // Every non-"available" state disables the option. Selection derives from this same function
 // (see presetAvailability below), so an option a caller can click is always one that can be applied.
-const presetDisabledHint = (availability: PresetAvailability): string | null => {
+const presetDisabledHint = (availability: PresetAvailability, t: AutoRouterTranslate): string | null => {
   switch (availability.kind) {
     case "available":
       return null;
     case "loading":
-      return "Checking model availability...";
+      return t("checkingAvailability");
     case "unverifiable":
-      return "Cannot verify these models are available";
+      return t("cannotVerify");
     case "missing_models":
-      return `Missing: ${availability.models.join(", ")}`;
+      return t("missingModels", { models: availability.models.join(", ") });
   }
 };
 
@@ -130,9 +134,9 @@ export const getSubmitBlockedReason = (
   config: ComplexityRouterConfigValue,
   keywordTierRules: KeywordTierRule[],
   referencedModelsParams: Parameters<typeof getReferencedModelsError>[0],
-  ...capabilities: [availability: ModelAvailability, modelInfo?: readonly ModelGroup[]]
+  ...capabilities: [availability: ModelAvailability, modelInfo?: readonly ModelGroup[], t?: AutoRouterTranslate]
 ): string | null => {
-  const [availability, modelInfo = []] = capabilities;
+  const [availability, modelInfo = [], t] = capabilities;
   return (
     (config.custom_tier_set
       ? getCustomTierRowsError(config.custom_tier_set)
@@ -143,7 +147,7 @@ export const getSubmitBlockedReason = (
     getPlanModeTierError(config.plan_mode_min_tier, activeTierRows(config)) ??
     getKeywordTierRulesError(keywordTierRules, activeTierRows(config)) ??
     (effectiveClassifierType(config) === "jev" && !config.jev_classifier_config?.deployment_name
-      ? "Please select a decision model"
+      ? t?.("selectDecisionModel") ?? autoRouterCopy.en.selectDecisionModel
       : null) ??
     getClassifierModelError(config) ??
     getHeuristicV2SuccessThresholdError(config.heuristic_v2_success_threshold) ??
@@ -155,13 +159,13 @@ export const getSubmitBlockedReason = (
   );
 };
 
-const autoRouterSchema = (requiresTeamScope: boolean) =>
+const autoRouterSchema = (requiresTeamScope: boolean, t: AutoRouterTranslate) =>
   z.object({
-    auto_router_name: z.string().min(1, "Auto router name is required"),
+    auto_router_name: z.string().min(1, t("routerNameRequired")),
     team_id: z
       .string()
       .nullable()
-      .refine((teamId) => !requiresTeamScope || Boolean(teamId), "Please select a team to continue"),
+      .refine((teamId) => !requiresTeamScope || Boolean(teamId), t("selectTeamToContinue")),
     model_access_group: z.array(z.string()).optional(),
   });
 
@@ -197,8 +201,9 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
   createScope = "unscoped-ok",
   teams = null,
 }) => {
+  const t = useMessages(autoRouterCopy);
   const requiresTeamScope = createScope === "team-required";
-  const form = useZodForm(autoRouterSchema(requiresTeamScope), { defaultValues: EMPTY_FORM_VALUES });
+  const form = useZodForm(autoRouterSchema(requiresTeamScope, t), { defaultValues: EMPTY_FORM_VALUES });
   const watchedName = useWatch({ control: form.control, name: "auto_router_name" });
   const watchedTeamId = useWatch({ control: form.control, name: "team_id" });
   const actor = { userRole, userID: userId ?? null, isViewOnly: false };
@@ -333,9 +338,9 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
   const templateItems = React.useMemo(
     () => [
       ...sortedPresetOptions.map(({ preset }) => ({ value: preset.key, label: preset.label })),
-      { value: "custom", label: "Start from scratch" },
+      { value: "custom", label: t("startFromScratch") },
     ],
-    [sortedPresetOptions],
+    [sortedPresetOptions, t],
   );
 
   const applyPrefill = (prefill: PresetPrefill) => {
@@ -393,6 +398,7 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
     referencedModelsParams,
     groupsOnlyAvailability,
     modelInfo,
+    t,
   );
 
   const complexityRouterConfigParams: BuildComplexityRouterConfigParams = {
@@ -442,6 +448,7 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
         referencedModelsParams,
         groupsOnlyAvailability,
         modelInfo,
+        t,
       ) ??
       getSemanticConfigError({ semanticMatchingEnabled, embeddingModel, keywordTierRules });
     if (blockedReason) {
@@ -456,7 +463,7 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
       : (["auto_router_name"] as const);
 
     if (!(await form.trigger(validatedFields))) {
-      toast.fromError("Please fill in all required fields");
+      toast.fromError(t("requiredFields"));
       return;
     }
 
@@ -500,7 +507,7 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
     if (!name) {
       setShowValidationErrors(true);
       void form.trigger("auto_router_name");
-      toast.fromError("Please enter an Auto Router Name");
+      toast.fromError(t("enterName"));
       return;
     }
 
@@ -530,7 +537,7 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
     const targets = buildAutoRouterTestTargets(testTargetParams);
 
     if (targets.length === 0) {
-      toast.fromError("Please select at least one model for a complexity tier");
+      toast.fromError(t("chooseModelForTier"));
       return;
     }
 
@@ -548,15 +555,15 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
           value={selectedPreset ?? null}
           onValueChange={(presetKey: string | null) => handlePresetChange(presetKey ?? undefined)}
         >
-          <SelectTrigger aria-label="Use a template" data-testid="template-selector" className="w-full">
-            <SelectValue placeholder="Use a template" />
+          <SelectTrigger aria-label={t("useTemplate")} data-testid="template-selector" className="w-full">
+            <SelectValue placeholder={t("useTemplate")} />
           </SelectTrigger>
           <SelectContent className="[&_[data-slot=select-item]>div]:min-w-0 [&_[data-slot=select-item]>div]:shrink [&_[data-slot=select-item]>div]:whitespace-normal [&_[data-slot=select-item]>div]:break-words">
             {sortedPresetOptions.map(({ preset, availability: presetState }) => {
-              const disabledHint = presetDisabledHint(presetState);
+              const disabledHint = presetDisabledHint(presetState, t);
               const hintClass = isPresetHintAlarming(presetState) ? "text-destructive" : "text-muted-foreground";
               const matchedHint =
-                presetState.kind === "available" && presetState.viaDeployments ? "Matches your deployments" : null;
+                presetState.kind === "available" && presetState.viaDeployments ? t("matchesDeployments") : null;
 
               return (
                 <SelectItem
@@ -569,7 +576,7 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
                   <div>
                     <div className="font-medium">{preset.label}</div>
                     <div className="text-xs text-muted-foreground">{preset.description}</div>
-                    <div className="text-xs text-muted-foreground">Replaces classifier and model choices</div>
+                    <div className="text-xs text-muted-foreground">{t("replacesChoices")}</div>
                     {disabledHint && <div className={`text-xs mt-1 ${hintClass}`}>{disabledHint}</div>}
                     {matchedHint && <div className="text-xs mt-1 text-success">{matchedHint}</div>}
                   </div>
@@ -577,23 +584,21 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
               );
             })}
             <SelectSeparator className="mx-0" />
-            <SelectItem value="custom" label="Start from scratch">
+            <SelectItem value="custom" label={t("startFromScratch")}>
               <div>
-                <div className="font-medium">Start from scratch</div>
-                <div className="text-xs text-muted-foreground">
-                  Clears tier models, switches to Heuristics, and resets routing settings
-                </div>
+                <div className="font-medium">{t("startFromScratch")}</div>
+                <div className="text-xs text-muted-foreground">{t("resetTemplate")}</div>
               </div>
             </SelectItem>
           </SelectContent>
         </Select>
-        <p className="text-xs text-muted-foreground">Replaces classifier and model choices</p>
-        {presetsPending && <div className="text-xs mt-1 text-muted-foreground">Loading templates...</div>}
+        <p className="text-xs text-muted-foreground">{t("replacesChoices")}</p>
+        {presetsPending && <div className="text-xs mt-1 text-muted-foreground">{t("loadingTemplates")}</div>}
         {presetsUnavailable && (
           <div className="text-xs mt-1 text-destructive">
-            Could not load templates, so only Start from scratch is shown.{" "}
+            {t("templatesUnavailable")}{" "}
             <button type="button" className="underline" onClick={() => void refetchPresets()}>
-              Retry
+              {t("retry")}
             </button>
           </div>
         )}
@@ -639,11 +644,9 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
                 <FormField
                   control={form.control}
                   name="auto_router_name"
-                  label={labelWithHint("Auto Router Name", "Unique name for this auto router configuration")}
+                  label={labelWithHint(t("autoRouterName"), t("uniqueRouterName"))}
                 >
-                  {({ ref, ...field }) => (
-                    <Input {...field} ref={ref} placeholder="e.g., smart_router, auto_router_1" />
-                  )}
+                  {({ ref, ...field }) => <Input {...field} ref={ref} placeholder={t("exampleRouterName")} />}
                 </FormField>
               </div>
               <div className="mb-6 border-b pb-6">
@@ -652,10 +655,7 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
                     <FormField
                       control={form.control}
                       name="model_access_group"
-                      label={labelWithHint(
-                        "Model Access Group",
-                        "Use model access groups to control who can access this auto router",
-                      )}
+                      label={labelWithHint(t("accessGroup"), t("accessGroupHelp"))}
                     >
                       {({ id, value, onChange, "aria-invalid": ariaInvalid, "aria-describedby": ariaDescribedBy }) => (
                         <AccessGroupTagsCombobox
@@ -675,10 +675,7 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
                 <FormField
                   control={form.control}
                   name="team_id"
-                  label={labelWithHint(
-                    "Select Team",
-                    "Select the team this auto router belongs to. Only keys for this team will be able to call it.",
-                  )}
+                  label={labelWithHint(t("selectTeam"), t("selectTeamHelp"))}
                 >
                   {({ id, value, onChange }) => (
                     <TeamDropdown
@@ -717,9 +714,9 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
                 <FieldGroup>
                   {modelsUnverifiable && (
                     <p className="text-sm text-destructive">
-                      Could not load available models.{" "}
+                      {t("loadModelsError")}{" "}
                       <button type="button" className="underline" onClick={() => void refetchModels()}>
-                        Retry
+                        {t("retry")}
                       </button>
                     </p>
                   )}
@@ -733,11 +730,11 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
                             href="https://github.com/BerriAI/litellm/issues"
                             className="text-sm text-primary underline-offset-4 hover:underline"
                           >
-                            Need Help?
+                            {t("needHelp")}
                           </a>
                         }
                       />
-                      <TooltipContent>Get help on our github</TooltipContent>
+                      <TooltipContent>{t("githubHelp")}</TooltipContent>
                     </Tooltip>
                     <div className="flex flex-wrap gap-2">
                       <BlockedReasonTooltip reason={submitBlockedReason}>
@@ -748,7 +745,7 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
                           disabled={submitBlockedReason !== null || isSubmitting}
                           onClick={() => setIsRoutingTestVisible(true)}
                         >
-                          Test Routing
+                          {t("testRouting")}
                         </Button>
                       </BlockedReasonTooltip>
                       <Button
@@ -759,7 +756,7 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
                         disabled={isTestingConnection}
                       >
                         {isTestingConnection && <UiLoadingSpinner className="size-4" />}
-                        Test Connection
+                        {t("testConnection")}
                       </Button>
                       <BlockedReasonTooltip reason={saveBlockedReason}>
                         <Button
@@ -769,7 +766,7 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
                             void handleAutoRouterSubmit();
                           }}
                         >
-                          Add Auto Router
+                          {t("addRouter")}
                         </Button>
                       </BlockedReasonTooltip>
                     </div>
@@ -783,7 +780,7 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
         <Dialog open={isRoutingTestVisible} onOpenChange={(open) => !open && setIsRoutingTestVisible(false)}>
           <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[760px]">
             <DialogHeader>
-              <DialogTitle>Test Routing</DialogTitle>
+              <DialogTitle>{t("testRouting")}</DialogTitle>
             </DialogHeader>
             {isRoutingTestVisible && (
               <AutoRouterRoutingTest
@@ -800,7 +797,7 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
             <DialogFooter>
               {" "}
               <Button variant="outline" onClick={() => setIsRoutingTestVisible(false)}>
-                Close
+                {t("close")}
               </Button>
             </DialogFooter>
           </DialogContent>

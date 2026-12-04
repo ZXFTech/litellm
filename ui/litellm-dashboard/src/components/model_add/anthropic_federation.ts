@@ -235,9 +235,10 @@ export const inferIdentitySource = (credentialValues: Record<string, unknown> | 
 
 export const identitySourceOptions = (
   storedValues: Record<string, unknown>,
+  storedLabel: (value: string) => string = (value) => `Stored: ${value}`,
 ): readonly { value: IdentitySourceId; label: string }[] => [
   ...(inferIdentitySource(storedValues) === "unrecognized"
-    ? [{ value: "unrecognized" as const, label: `Stored: ${String(storedValues[IDENTITY_SOURCE_KEY])}` }]
+    ? [{ value: "unrecognized" as const, label: storedLabel(String(storedValues[IDENTITY_SOURCE_KEY])) }]
     : []),
   ...IDENTITY_SOURCES.map((source) => ({ value: source.id, label: source.label })),
 ];

@@ -18,21 +18,131 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useZodForm } from "@/lib/forms/useZodForm";
+import { useMessages } from "@/i18n/locale";
+
+const copy = {
+  en: {
+    hide: "Hide headers",
+    show: "Show headers",
+    requiredTarget: "Please input a target URL",
+    invalidHeaders: "Invalid JSON format for headers",
+    updateError: "Failed to update pass through endpoint",
+    deleteSuccess: "Pass through endpoint deleted successfully",
+    deleteFailure: "Failed to delete pass through endpoint",
+    loading: "Loading...",
+    missing: "Pass through endpoint not found",
+    back: "← Back",
+    title: "Pass Through Endpoint: {path}",
+    overview: "Overview",
+    settings: "Settings",
+    path: "Path",
+    target: "Target",
+    configuration: "Configuration",
+    subpath: "Include Subpath",
+    exactPath: "Exact Path",
+    authRequired: "Auth Required",
+    noAuth: "No Auth",
+    methods: "HTTP Methods:",
+    allMethods: "All HTTP methods supported",
+    cost: "Cost per request: ${value}",
+    headers: "Headers",
+    headerCount: "{count} headers configured",
+    guardrails: "Guardrails",
+    guardrailCount: "{count} guardrails configured",
+    requestFields: "Request fields: {fields}",
+    responseFields: "Response fields: {fields}",
+    fullPayload: "Uses entire payload",
+    endpointSettings: "Pass Through Endpoint Settings",
+    edit: "Edit Settings",
+    delete: "Delete Endpoint",
+    targetUrl: "Target URL",
+    headersJson: "Headers (JSON)",
+    httpMethods: "HTTP Methods (Optional)",
+    defaultMethods: "All HTTP methods supported (default)",
+    onlyMethods: "Only {methods} requests will be routed to this endpoint",
+    selectMethods: "Select methods (leave empty for all)",
+    costPerRequest: "Cost per Request",
+    timeoutSeconds: "Request Timeout (seconds)",
+    timeoutHint:
+      "Max time to wait for upstream response. Leave empty to use the global pass_through_request_timeout (default 600s).",
+    cancel: "Cancel",
+    save: "Save Changes",
+    yes: "Yes",
+    no: "No",
+    timeout: "Request Timeout",
+    authSetting: "Authentication Required",
+    emptyHeaders: "No headers configured",
+    duration: "{seconds}s",
+  },
+  "zh-CN": {
+    hide: "隐藏请求头",
+    show: "显示请求头",
+    requiredTarget: "请输入目标 URL",
+    invalidHeaders: "请求头的 JSON 格式无效",
+    updateError: "无法更新透传端点",
+    deleteSuccess: "透传端点已删除",
+    deleteFailure: "无法删除透传端点",
+    loading: "正在加载…",
+    missing: "找不到透传端点",
+    back: "← 返回",
+    title: "透传端点：{path}",
+    overview: "概览",
+    settings: "设置",
+    path: "路径",
+    target: "目标",
+    configuration: "配置",
+    subpath: "包含子路径",
+    exactPath: "精确路径匹配",
+    authRequired: "需要认证",
+    noAuth: "无需认证",
+    methods: "HTTP 方法：",
+    allMethods: "支持所有 HTTP 方法",
+    cost: "每次请求费用：${value}",
+    headers: "请求头",
+    headerCount: "已配置 {count} 个请求头",
+    guardrails: "护栏",
+    guardrailCount: "已配置 {count} 项护栏",
+    requestFields: "请求字段：{fields}",
+    responseFields: "响应字段：{fields}",
+    fullPayload: "使用完整请求或响应内容",
+    endpointSettings: "透传端点设置",
+    edit: "编辑设置",
+    delete: "删除端点",
+    targetUrl: "目标 URL",
+    headersJson: "请求头（JSON）",
+    httpMethods: "HTTP 方法（可选）",
+    defaultMethods: "默认支持所有 HTTP 方法",
+    onlyMethods: "仅转发 {methods} 请求至此端点",
+    selectMethods: "选择请求方法（留空表示全部）",
+    costPerRequest: "每次请求费用",
+    timeoutSeconds: "请求超时（秒）",
+    timeoutHint: "等待上游响应的最长时间。留空时使用全局 pass_through_request_timeout，默认 600 秒。",
+    cancel: "取消",
+    save: "保存修改",
+    yes: "是",
+    no: "否",
+    timeout: "请求超时",
+    authSetting: "需要认证",
+    emptyHeaders: "未配置请求头",
+    duration: "{seconds} 秒",
+  },
+};
 
 const HTTP_METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH"] as const;
 const HTTP_METHOD_OPTIONS = HTTP_METHODS.map((method) => ({ label: method, value: method }));
 
-const endpointSettingsSchema = z.object({
-  target: z.string().min(1, "Please input a target URL"),
-  headers: z.string(),
-  methods: z.array(z.string()),
-  include_subpath: z.boolean(),
-  cost_per_request: z.number().optional(),
-  timeout: z.number().optional(),
-  auth: z.boolean(),
-});
+const endpointSettingsSchema = (targetRequired: string) =>
+  z.object({
+    target: z.string().min(1, targetRequired),
+    headers: z.string(),
+    methods: z.array(z.string()),
+    include_subpath: z.boolean(),
+    cost_per_request: z.number().optional(),
+    timeout: z.number().optional(),
+    auth: z.boolean(),
+  });
 
-type EndpointSettingsValues = z.output<typeof endpointSettingsSchema>;
+type EndpointSettingsValues = z.output<ReturnType<typeof endpointSettingsSchema>>;
 
 const roundToPrecision = (raw: string, precision: number): number | undefined => {
   if (raw.trim() === "") return undefined;
@@ -110,6 +220,7 @@ interface PassThroughEndpoint {
 
 // Password field component for headers
 const PasswordField: React.FC<{ value: Record<string, any> }> = ({ value }) => {
+  const t = useMessages(copy);
   const [showPassword, setShowPassword] = useState(false);
   const headerString = JSON.stringify(value, null, 2);
 
@@ -122,7 +233,7 @@ const PasswordField: React.FC<{ value: Record<string, any> }> = ({ value }) => {
         onClick={() => setShowPassword(!showPassword)}
         className="p-1 hover:bg-accent rounded-sm"
         type="button"
-        aria-label={showPassword ? "Hide headers" : "Show headers"}
+        aria-label={showPassword ? t("hide") : t("show")}
       >
         {showPassword ? (
           <EyeOff className="w-4 h-4 text-muted-foreground" />
@@ -142,6 +253,7 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
   premiumUser = false,
   onEndpointUpdated,
 }) => {
+  const t = useMessages(copy);
   const [endpointData, setEndpointData] = useState<PassThroughEndpoint | null>(initialEndpointData);
   const [loading] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -149,7 +261,7 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
     Record<string, { request_fields?: string[]; response_fields?: string[] } | null>
   >(initialEndpointData?.guardrails || {});
 
-  const form = useZodForm(endpointSettingsSchema, {
+  const form = useZodForm(endpointSettingsSchema(t("requiredTarget")), {
     defaultValues: {
       target: initialEndpointData.target,
       headers: initialEndpointData.headers ? JSON.stringify(initialEndpointData.headers, null, 2) : "",
@@ -178,7 +290,7 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
 
       const headers = parseHeaders(values.headers);
       if (headers === null) {
-        toast.fromError("Invalid JSON format for headers");
+        toast.fromError(t("invalidHeaders"));
         return;
       }
 
@@ -207,7 +319,7 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
       }
     } catch (error) {
       console.error("Error updating endpoint:", error);
-      toast.fromError("Failed to update pass through endpoint");
+      toast.fromError(t("updateError"));
     }
   };
 
@@ -216,23 +328,23 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
       if (!accessToken || !endpointData?.id) return;
 
       await deletePassThroughEndpointsCall(accessToken, endpointData.id);
-      toast.success("Pass through endpoint deleted successfully");
+      toast.success(t("deleteSuccess"));
       onClose();
       if (onEndpointUpdated) {
         onEndpointUpdated();
       }
     } catch (error) {
       console.error("Error deleting endpoint:", error);
-      toast.fromError("Failed to delete pass through endpoint");
+      toast.fromError(t("deleteFailure"));
     }
   };
 
   if (loading) {
-    return <div className="p-4">Loading...</div>;
+    return <div className="p-4">{t("loading")}</div>;
   }
 
   if (!endpointData) {
-    return <div className="p-4">Pass through endpoint not found</div>;
+    return <div className="p-4">{t("missing")}</div>;
   }
 
   return (
@@ -240,9 +352,9 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
       <div className="flex justify-between items-center mb-6">
         <div>
           <Button onClick={onClose} className="mb-4">
-            ← Back
+            {t("back")}
           </Button>
-          <h2 className="text-xl font-semibold">Pass Through Endpoint: {endpointData.path}</h2>
+          <h2 className="text-xl font-semibold">{t("title", { path: endpointData.path })}</h2>
           <p className="text-sm text-muted-foreground font-mono">{endpointData.id}</p>
         </div>
       </div>
@@ -250,11 +362,11 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
       <Tabs defaultValue="overview">
         <TabsList variant="line" className="mb-4 h-auto w-full justify-start rounded-none border-b p-0">
           <TabsTrigger value="overview" className="flex-none rounded-none px-4 py-2">
-            Overview
+            {t("overview")}
           </TabsTrigger>
           {isAdmin && (
             <TabsTrigger value="settings" className="flex-none rounded-none px-4 py-2">
-              Settings
+              {t("settings")}
             </TabsTrigger>
           )}
         </TabsList>
@@ -264,35 +376,35 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
           <TabsContent value="overview" keepMounted>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
               <Card className="block p-6">
-                <p className="text-sm">Path</p>
+                <p className="text-sm">{t("path")}</p>
                 <div className="mt-2">
                   <h3 className="text-lg font-medium font-mono">{endpointData.path}</h3>
                 </div>
               </Card>
 
               <Card className="block p-6">
-                <p className="text-sm">Target</p>
+                <p className="text-sm">{t("target")}</p>
                 <div className="mt-2">
                   <h3 className="text-lg font-medium">{endpointData.target}</h3>
                 </div>
               </Card>
 
               <Card className="block p-6">
-                <p className="text-sm">Configuration</p>
+                <p className="text-sm">{t("configuration")}</p>
                 <div className="mt-2 space-y-2">
                   <div>
                     <Badge variant={endpointData.include_subpath ? "secondary" : "outline"}>
-                      {endpointData.include_subpath ? "Include Subpath" : "Exact Path"}
+                      {endpointData.include_subpath ? t("subpath") : t("exactPath")}
                     </Badge>
                   </div>
                   <div>
                     <Badge variant={endpointData.auth ? "secondary" : "outline"}>
-                      {endpointData.auth ? "Auth Required" : "No Auth"}
+                      {endpointData.auth ? t("authRequired") : t("noAuth")}
                     </Badge>
                   </div>
                   {endpointData.methods && endpointData.methods.length > 0 && (
                     <div>
-                      <p className="text-xs text-muted-foreground">HTTP Methods:</p>
+                      <p className="text-xs text-muted-foreground">{t("methods")}</p>
                       <div className="flex flex-wrap gap-1 mt-1">
                         {endpointData.methods.map((method) => (
                           <Badge key={method} variant="secondary">
@@ -304,12 +416,12 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
                   )}
                   {(!endpointData.methods || endpointData.methods.length === 0) && (
                     <div>
-                      <p className="text-xs text-muted-foreground">All HTTP methods supported</p>
+                      <p className="text-xs text-muted-foreground">{t("allMethods")}</p>
                     </div>
                   )}
                   {endpointData.cost_per_request !== undefined && (
                     <div>
-                      <p className="text-sm">Cost per request: ${endpointData.cost_per_request}</p>
+                      <p className="text-sm">{t("cost", { value: endpointData.cost_per_request })}</p>
                     </div>
                   )}
                 </div>
@@ -328,8 +440,10 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
             {endpointData.headers && Object.keys(endpointData.headers).length > 0 && (
               <Card className="block mt-6 p-6">
                 <div className="flex justify-between items-center">
-                  <p className="text-sm font-medium">Headers</p>
-                  <Badge variant="secondary">{Object.keys(endpointData.headers).length} headers configured</Badge>
+                  <p className="text-sm font-medium">{t("headers")}</p>
+                  <Badge variant="secondary">
+                    {t("headerCount", { count: Object.keys(endpointData.headers).length })}
+                  </Badge>
                 </div>
                 <div className="mt-4">
                   <PasswordField value={endpointData.headers} />
@@ -340,8 +454,10 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
             {endpointData.guardrails && Object.keys(endpointData.guardrails).length > 0 && (
               <Card className="block mt-6 p-6">
                 <div className="flex justify-between items-center">
-                  <p className="text-sm font-medium">Guardrails</p>
-                  <Badge variant="secondary">{Object.keys(endpointData.guardrails).length} guardrails configured</Badge>
+                  <p className="text-sm font-medium">{t("guardrails")}</p>
+                  <Badge variant="secondary">
+                    {t("guardrailCount", { count: Object.keys(endpointData.guardrails).length })}
+                  </Badge>
                 </div>
                 <div className="mt-4 space-y-2">
                   {Object.entries(endpointData.guardrails).map(([name, settings]) => (
@@ -349,13 +465,15 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
                       <div className="font-medium text-sm">{name}</div>
                       {settings && (settings.request_fields || settings.response_fields) && (
                         <div className="mt-2 text-xs text-muted-foreground space-y-1">
-                          {settings.request_fields && <div>Request fields: {settings.request_fields.join(", ")}</div>}
+                          {settings.request_fields && (
+                            <div>{t("requestFields", { fields: settings.request_fields.join(", ") })}</div>
+                          )}
                           {settings.response_fields && (
-                            <div>Response fields: {settings.response_fields.join(", ")}</div>
+                            <div>{t("responseFields", { fields: settings.response_fields.join(", ") })}</div>
                           )}
                         </div>
                       )}
-                      {!settings && <div className="text-xs text-muted-foreground mt-1">Uses entire payload</div>}
+                      {!settings && <div className="text-xs text-muted-foreground mt-1">{t("fullPayload")}</div>}
                     </div>
                   ))}
                 </div>
@@ -368,13 +486,13 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
             <TabsContent value="settings" keepMounted>
               <Card className="block p-6">
                 <div className="flex justify-between items-center mb-4">
-                  <h3 className="text-lg font-medium">Pass Through Endpoint Settings</h3>
+                  <h3 className="text-lg font-medium">{t("endpointSettings")}</h3>
                   <div className="space-x-2">
                     {!isEditing && (
                       <>
-                        <Button onClick={() => setIsEditing(true)}>Edit Settings</Button>
+                        <Button onClick={() => setIsEditing(true)}>{t("edit")}</Button>
                         <Button onClick={handleDeleteEndpoint} variant="destructive">
-                          Delete Endpoint
+                          {t("delete")}
                         </Button>
                       </>
                     )}
@@ -383,13 +501,13 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
 
                 {isEditing ? (
                   <form onSubmit={form.handleSubmit(handleEndpointUpdate)}>
-                    <FormField control={form.control} name="target" label="Target URL">
+                    <FormField control={form.control} name="target" label={t("targetUrl")}>
                       {({ value, ...field }) => (
                         <Input {...field} placeholder="https://api.example.com" value={value ?? ""} />
                       )}
                     </FormField>
 
-                    <FormField control={form.control} name="headers" label="Headers (JSON)">
+                    <FormField control={form.control} name="headers" label={t("headersJson")}>
                       {({ value, ...field }) => (
                         <Textarea
                           {...field}
@@ -403,19 +521,19 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
                     <FormField
                       control={form.control}
                       name="methods"
-                      label="HTTP Methods (Optional)"
+                      label={t("httpMethods")}
                       description={
                         selectedMethods.length === 0
-                          ? "All HTTP methods supported (default)"
-                          : `Only ${selectedMethods.join(", ")} requests will be routed to this endpoint`
+                          ? t("defaultMethods")
+                          : t("onlyMethods", { methods: selectedMethods.join(", ") })
                       }
                     >
                       {({ value, onChange, ref: _ref, ...field }) => (
                         <Select multiple items={HTTP_METHOD_OPTIONS} value={value} onValueChange={onChange}>
                           <SelectTrigger {...field} className="w-full">
-                            <SelectValue placeholder="Select methods (leave empty for all)">
+                            <SelectValue placeholder={t("selectMethods")}>
                               {(selected: string[]) =>
-                                selected.length === 0 ? "Select methods (leave empty for all)" : selected.join(", ")
+                                selected.length === 0 ? t("selectMethods") : selected.join(", ")
                               }
                             </SelectValue>
                           </SelectTrigger>
@@ -430,13 +548,13 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
                       )}
                     </FormField>
 
-                    <FormField control={form.control} name="include_subpath" label="Include Subpath">
+                    <FormField control={form.control} name="include_subpath" label={t("subpath")}>
                       {({ value, onChange, ref: _ref, ...field }) => (
                         <Switch {...field} checked={value} onCheckedChange={onChange} />
                       )}
                     </FormField>
 
-                    <FormField control={form.control} name="cost_per_request" label="Cost per Request">
+                    <FormField control={form.control} name="cost_per_request" label={t("costPerRequest")}>
                       {({ value, onChange, ref: _ref, ...field }) => (
                         <PrecisionNumberInput
                           {...field}
@@ -454,8 +572,8 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
                     <FormField
                       control={form.control}
                       name="timeout"
-                      label="Request Timeout (seconds)"
-                      description="Max time to wait for upstream response. Leave empty to use the global pass_through_request_timeout (default 600s)."
+                      label={t("timeoutSeconds")}
+                      description={t("timeoutHint")}
                     >
                       {({ value, onChange, ref: _ref, ...field }) => (
                         <PrecisionNumberInput
@@ -490,53 +608,53 @@ const PassThroughInfoView: React.FC<PassThroughInfoProps> = ({
 
                     <div className="mt-6 flex justify-end gap-2">
                       <Button type="button" variant="outline" onClick={() => setIsEditing(false)}>
-                        Cancel
+                        {t("cancel")}
                       </Button>
-                      <Button type="submit">Save Changes</Button>
+                      <Button type="submit">{t("save")}</Button>
                     </div>
                   </form>
                 ) : (
                   <div className="space-y-4">
                     <div>
-                      <p className="text-sm font-medium">Path</p>
+                      <p className="text-sm font-medium">{t("path")}</p>
                       <div className="font-mono">{endpointData.path}</div>
                     </div>
                     <div>
-                      <p className="text-sm font-medium">Target URL</p>
+                      <p className="text-sm font-medium">{t("targetUrl")}</p>
                       <div>{endpointData.target}</div>
                     </div>
                     <div>
-                      <p className="text-sm font-medium">Include Subpath</p>
+                      <p className="text-sm font-medium">{t("subpath")}</p>
                       <Badge variant={endpointData.include_subpath ? "secondary" : "outline"}>
-                        {endpointData.include_subpath ? "Yes" : "No"}
+                        {endpointData.include_subpath ? t("yes") : t("no")}
                       </Badge>
                     </div>
                     {endpointData.cost_per_request !== undefined && (
                       <div>
-                        <p className="text-sm font-medium">Cost per Request</p>
+                        <p className="text-sm font-medium">{t("costPerRequest")}</p>
                         <div>${endpointData.cost_per_request}</div>
                       </div>
                     )}
                     {endpointData.timeout !== undefined && endpointData.timeout !== null && (
                       <div>
-                        <p className="text-sm font-medium">Request Timeout</p>
-                        <div>{endpointData.timeout}s</div>
+                        <p className="text-sm font-medium">{t("timeout")}</p>
+                        <div>{t("duration", { seconds: endpointData.timeout })}</div>
                       </div>
                     )}
                     <div>
-                      <p className="text-sm font-medium">Authentication Required</p>
+                      <p className="text-sm font-medium">{t("authSetting")}</p>
                       <Badge variant={endpointData.auth ? "secondary" : "outline"}>
-                        {endpointData.auth ? "Yes" : "No"}
+                        {endpointData.auth ? t("yes") : t("no")}
                       </Badge>
                     </div>
                     <div>
-                      <p className="text-sm font-medium">Headers</p>
+                      <p className="text-sm font-medium">{t("headers")}</p>
                       {endpointData.headers && Object.keys(endpointData.headers).length > 0 ? (
                         <div className="mt-2">
                           <PasswordField value={endpointData.headers} />
                         </div>
                       ) : (
-                        <div className="text-muted-foreground">No headers configured</div>
+                        <div className="text-muted-foreground">{t("emptyHeaders")}</div>
                       )}
                     </div>
                   </div>

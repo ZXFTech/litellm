@@ -10,6 +10,42 @@ import {
 import { AutoRouterTestTarget } from "./build_auto_router_test_targets";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { useMessages } from "@/i18n/locale";
+
+const copy = {
+  en: {
+    empty: "No complexity tiers are configured yet, so there is nothing to test.",
+    description:
+      "Test Connection sends a minimal request to every configured tier, classifier, default, and embedding model. The classifier probe includes its reasoning effort override.",
+    classifierConnection: "OSS classifier connection",
+    classifier: "OSS Classifier",
+    testing: "Testing OSS classification",
+    success: "OSS classification succeeded",
+    failure: "OSS classifier was not reached successfully (routing cause: {cause})",
+    embeddingSuffix: " (embedding)",
+    results: "Connection Test Results",
+    close: "Close",
+    default: "Default",
+    embedding: "Embedding",
+    classifierModel: "Classifier",
+  },
+  "zh-CN": {
+    empty: "尚未配置复杂度档位，没有可测试的模型。",
+    description:
+      "连接测试会向每个已配置档位的模型、分类器、默认模型和嵌入模型发送一条最小请求。分类器测试包含已设置的推理强度覆盖值。",
+    classifierConnection: "开源分类器连接",
+    classifier: "开源分类器",
+    testing: "正在测试开源分类器",
+    success: "开源分类器测试成功",
+    failure: "未能调用开源分类器（路由原因：{cause}）",
+    embeddingSuffix: "（嵌入）",
+    results: "连接测试结果",
+    close: "关闭",
+    default: "默认模型",
+    embedding: "嵌入模型",
+    classifierModel: "分类器",
+  },
+};
 
 interface AutoRouterConnectionTestProps {
   accessToken: string;
@@ -31,8 +67,11 @@ const AutoRouterConnectionTest: React.FC<AutoRouterConnectionTestProps> = ({
   jevRequest,
   onTestComplete,
 }) => {
+  const t = useMessages(copy);
   const [results, setResults] = React.useState<TargetResult[]>(() => targets.map(() => ({ status: "pending" })));
-  const [jevResult, setJevResult] = React.useState<TargetResult>({ status: "pending" });
+  const [jevResult, setJevResult] = React.useState<TargetResult | { status: "unreached"; cause: string }>({
+    status: "pending",
+  });
 
   React.useEffect(() => {
     let cancelled = false;
@@ -49,8 +88,8 @@ const AutoRouterConnectionTest: React.FC<AutoRouterConnectionTestProps> = ({
         decision.cause === "jev_classifier"
           ? { status: "success" }
           : {
-              status: "error",
-              error: `OSS classifier was not reached successfully (routing cause: ${decision.cause ?? "unknown"})`,
+              status: "unreached",
+              cause: decision.cause ?? "unknown",
             },
       );
     };
@@ -77,26 +116,25 @@ const AutoRouterConnectionTest: React.FC<AutoRouterConnectionTestProps> = ({
   }, []);
 
   if (targets.length === 0 && !jevRequest) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        No complexity tiers are configured yet, so there is nothing to test.
-      </p>
-    );
+    return <p className="text-sm text-muted-foreground">{t("empty")}</p>;
   }
 
+  const targetLabels: Readonly<Record<string, string>> = {
+    Default: t("default"),
+    Embedding: t("embedding"),
+    Classifier: t("classifierModel"),
+  };
   return (
     <div className="space-y-3">
-      <p className="mb-2 text-sm text-muted-foreground">
-        Test Connection sends a minimal request to every configured tier, classifier, default, and embedding model. The
-        classifier probe includes its reasoning effort override.
-      </p>
+      <p className="mb-2 text-sm text-muted-foreground">{t("description")}</p>
       {jevRequest && (
-        <div role="status" aria-label="OSS classifier connection" className="rounded-lg border p-3 text-sm">
-          <strong>OSS Classifier</strong>
+        <div role="status" aria-label={t("classifierConnection")} className="rounded-lg border p-3 text-sm">
+          <strong>{t("classifier")}</strong>
           <p>
-            {jevResult.status === "pending" && "Testing OSS classification"}
-            {jevResult.status === "success" && "OSS classification succeeded"}
+            {jevResult.status === "pending" && t("testing")}
+            {jevResult.status === "success" && t("success")}
             {jevResult.status === "error" && jevResult.error}
+            {jevResult.status === "unreached" && t("failure", { cause: jevResult.cause })}
           </p>
         </div>
       )}
@@ -120,10 +158,12 @@ const AutoRouterConnectionTest: React.FC<AutoRouterConnectionTestProps> = ({
               )}
             </div>
             <div className="min-w-0 flex-1 text-sm">
-              <span className="font-medium">{target.labels.join(", ")}</span>{" "}
+              <span className="font-medium">
+                {target.labels.map((label) => targetLabels[label] ?? label).join(", ")}
+              </span>{" "}
               <span className="text-muted-foreground">
                 {"->"} {target.modelGroup}
-                {target.mode === "embedding" ? " (embedding)" : ""}
+                {target.mode === "embedding" ? t("embeddingSuffix") : ""}
               </span>
               {result.status === "error" && (
                 <p className="mt-1 text-xs text-destructive" data-testid="test-error-message">
@@ -146,16 +186,17 @@ export function AutoRouterConnectionTestDialog({
   testId,
   ...props
 }: AutoRouterConnectionTestProps & { open: boolean; onClose: () => void; testId: number }) {
+  const t = useMessages(copy);
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[700px]">
         <DialogHeader>
-          <DialogTitle>Connection Test Results</DialogTitle>
+          <DialogTitle>{t("results")}</DialogTitle>
         </DialogHeader>
         {open && <AutoRouterConnectionTest key={testId} {...props} />}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
-            Close
+            {t("close")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { CredentialItem } from "@/components/networking";
 import { credentialLabelsByName } from "@/components/shared/credentialOptions";
 import { cn } from "@/lib/cva.config";
+import { useAppLocale } from "@/i18n/locale";
 
 interface CredentialIdentityProps {
   credentialName: string;
@@ -32,8 +33,9 @@ interface AttachedCredentialProps {
 }
 
 export function AttachedCredential({ credentialName, credentials }: AttachedCredentialProps) {
+  const { locale } = useAppLocale();
   if (!credentialName) {
-    return <>Manual</>;
+    return locale === "zh-CN" ? "手动录入" : "Manual";
   }
   return (
     <CredentialIdentity

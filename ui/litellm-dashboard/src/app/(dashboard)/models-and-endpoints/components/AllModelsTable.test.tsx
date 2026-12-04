@@ -2,7 +2,9 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { LanguageSelector } from "@/components/LanguageSelector";
 import { ModelData } from "@/components/model_dashboard/types";
+import { AppLocaleProvider } from "@/i18n/locale";
 
 import { AllModelsTable } from "./AllModelsTable";
 
@@ -76,6 +78,34 @@ const row = (modelId: string): HTMLElement => {
 };
 
 describe("AllModelsTable", () => {
+  it("localizes table controls while submitting the original routing status filter value", async () => {
+    const user = userEvent.setup();
+    const onColumnFiltersChange = vi.fn();
+    render(
+      <AppLocaleProvider>
+        <LanguageSelector />
+        <AllModelsTable {...baseProps} onColumnFiltersChange={onColumnFiltersChange} />
+      </AppLocaleProvider>,
+    );
+
+    await user.click(screen.getByRole("radio", { name: "中文" }));
+    expect(screen.getByRole("columnheader", { name: "模型信息" })).toBeVisible();
+    expect(screen.getByText("显示第 1 至 1 条，共 1 条")).toBeVisible();
+    expect(screen.getByText("openai/gpt-4")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "筛选", exact: true }));
+    await user.click(screen.getByRole("combobox", { name: "按状态筛选" }));
+    await user.click(await screen.findByRole("option", { name: "已暂停" }));
+    await user.click(screen.getByRole("button", { name: "应用筛选" }));
+
+    const updater = onColumnFiltersChange.mock.calls.at(-1)?.[0];
+    expect(typeof updater === "function" ? updater([]) : updater).toEqual([
+      { id: "model_info_blocked", value: "paused" },
+    ]);
+    await user.click(screen.getByRole("radio", { name: "English" }));
+    expect(screen.getByRole("columnheader", { name: "Model Information" })).toBeVisible();
+  });
+
   it("renders the nine design columns and hides Source behind the Columns menu", async () => {
     const user = userEvent.setup();
     render(<AllModelsTable {...baseProps} />);

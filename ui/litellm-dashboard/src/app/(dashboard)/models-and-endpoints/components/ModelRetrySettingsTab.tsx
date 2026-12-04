@@ -5,6 +5,36 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useMessages } from "@/i18n/locale";
+
+const copy = {
+  en: {
+    globalDefault: "Global Default",
+    scope: "Retry Policy Scope:",
+    globalPolicy: "Global Retry Policy",
+    defaultDescription: "Default retry settings applied to all model groups unless overridden",
+    modelPolicy: "Retry Policy for {model}",
+    modelDescription: "Model-specific retry settings. Falls back to global defaults if not set.",
+    globalCount: "(Global: {count})",
+    retryCount: "{error} retry count",
+    otherErrors: "All other errors",
+    reset: "Reset",
+    save: "Save",
+  },
+  "zh-CN": {
+    globalDefault: "全局默认",
+    scope: "重试策略范围",
+    globalPolicy: "全局重试策略",
+    defaultDescription: "所有模型组默认采用此重试设置，可为单个模型组单独配置",
+    modelPolicy: "{model} 的重试策略",
+    modelDescription: "为此模型组设置重试次数。未设置时使用全局默认值。",
+    globalCount: "（全局默认值：{count}）",
+    retryCount: "{error} 的重试次数",
+    otherErrors: "其他所有错误",
+    reset: "重置",
+    save: "保存",
+  },
+};
 
 interface GlobalRetryPolicyObject {
   [retryPolicyKey: string]: number;
@@ -36,7 +66,7 @@ const retryPolicyMap: Record<string, string> = {
   "InternalServerError (500)": "InternalServerErrorRetries",
   "ServiceUnavailableError (503)": "ServiceUnavailableErrorRetries",
   "NotFoundError (404)": "NotFoundErrorRetries",
-  "All other errors": "DefaultRetries",
+  DefaultRetries: "DefaultRetries",
 };
 
 const isValidRetryCount = (value: number) => Number.isFinite(value) && Number.isInteger(value) && value >= 0;
@@ -53,9 +83,10 @@ const ModelRetrySettingsTab = ({
   handleSaveRetrySettings,
   isSaving = false,
 }: ModelRetrySettingsTabProps) => {
+  const t = useMessages(copy);
   const isGlobalScope = selectedModelGroup === "global";
   const scopeItems = [
-    { value: "global", label: "Global Default" },
+    { value: "global", label: t("globalDefault") },
     ...availableModelGroups.map((group) => ({ value: group, label: group })),
   ];
 
@@ -86,7 +117,7 @@ const ModelRetrySettingsTab = ({
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
-        <Label htmlFor="retry-policy-scope">Retry Policy Scope:</Label>
+        <Label htmlFor="retry-policy-scope">{t("scope")}</Label>
         <div className="w-48">
           <Select
             items={scopeItems}
@@ -109,17 +140,13 @@ const ModelRetrySettingsTab = ({
 
       {isGlobalScope ? (
         <div>
-          <h2 className="text-lg font-semibold">Global Retry Policy</h2>
-          <p className="text-sm text-muted-foreground">
-            Default retry settings applied to all model groups unless overridden
-          </p>
+          <h2 className="text-lg font-semibold">{t("globalPolicy")}</h2>
+          <p className="text-sm text-muted-foreground">{t("defaultDescription")}</p>
         </div>
       ) : (
         <div>
-          <h2 className="text-lg font-semibold">Retry Policy for {selectedModelGroup}</h2>
-          <p className="text-sm text-muted-foreground">
-            Model-specific retry settings. Falls back to global defaults if not set.
-          </p>
+          <h2 className="text-lg font-semibold">{t("modelPolicy", { model: selectedModelGroup ?? "" })}</h2>
+          <p className="text-sm text-muted-foreground">{t("modelDescription")}</p>
         </div>
       )}
       <table className="w-full">
@@ -132,16 +159,20 @@ const ModelRetrySettingsTab = ({
             return (
               <tr key={retryPolicyKey} className="flex items-center justify-between gap-4 border-b py-2 last:border-0">
                 <td className="text-sm">
-                  <span>{exceptionType}</span>
+                  <span>{retryPolicyKey === "DefaultRetries" ? t("otherErrors") : exceptionType}</span>
                   {!isGlobalScope && (
-                    <span className="ml-2 text-xs text-muted-foreground">(Global: {inheritedValue})</span>
+                    <span className="ml-2 text-xs text-muted-foreground">
+                      {t("globalCount", { count: inheritedValue })}
+                    </span>
                   )}
                 </td>
                 <td className="flex items-center gap-2">
                   <Input
                     className="w-28"
                     type="number"
-                    aria-label={`${exceptionType} retry count`}
+                    aria-label={t("retryCount", {
+                      error: retryPolicyKey === "DefaultRetries" ? t("otherErrors") : exceptionType,
+                    })}
                     min={0}
                     step={1}
                     value={isGlobalScope ? inheritedValue : hasOverride ? override : ""}
@@ -150,7 +181,7 @@ const ModelRetrySettingsTab = ({
                   />
                   {!isGlobalScope && hasOverride && (
                     <Button variant="ghost" size="xs" onClick={() => setModelOverride(retryPolicyKey, null)}>
-                      Reset
+                      {t("reset")}
                     </Button>
                   )}
                 </td>
@@ -161,7 +192,7 @@ const ModelRetrySettingsTab = ({
       </table>
       <Button onClick={handleSaveRetrySettings} disabled={isSaving}>
         {isSaving && <LoaderCircle className="animate-spin" />}
-        Save
+        {t("save")}
       </Button>
     </div>
   );

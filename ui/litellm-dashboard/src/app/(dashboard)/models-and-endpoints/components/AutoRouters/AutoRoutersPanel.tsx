@@ -16,6 +16,39 @@ import { Team } from "@/components/networking";
 
 import { AutoRoutersTable } from "./AutoRoutersTable";
 import { AutoRouterRow, toAutoRouterRows } from "./autoRouterRows";
+import { useMessages } from "@/i18n/locale";
+
+const copy = {
+  en: {
+    deleted: "Deleted auto router: {name}",
+    deleteError: "Failed to delete auto router: {error}",
+    title: "Auto routers",
+    description:
+      "Auto routers sit above your deployments and pick a model per request. They are called like any other model, so clients keep using a single model name.",
+    add: "Add Auto Router",
+    classifier:
+      "Choose a classifier to route each request to a model. Called like any other model, so clients keep using a single model name.",
+    delete: "Delete Auto Router",
+    deleteConfirm:
+      'Are you sure you want to delete "{name}"? Any client still calling this model name will start failing.',
+    resource: "Auto router",
+    name: "Name",
+    type: "Type",
+  },
+  "zh-CN": {
+    deleted: "已删除自动路由器：{name}",
+    deleteError: "无法删除自动路由器：{error}",
+    title: "自动路由器",
+    description: "自动路由器为每个请求选择一个已部署模型。客户端可像调用普通模型一样，使用同一个模型名称。",
+    add: "添加自动路由器",
+    classifier: "选择分类器，将每个请求路由到对应模型。客户端仍可使用同一个模型名称调用。",
+    delete: "删除自动路由器",
+    deleteConfirm: "确定删除“{name}”吗？客户端将无法继续使用此模型名称。",
+    resource: "自动路由器",
+    name: "名称",
+    type: "类型",
+  },
+};
 
 interface AutoRoutersPanelProps {
   accessToken: string;
@@ -35,6 +68,7 @@ export function AutoRoutersPanel({
   teams,
   createScope,
 }: AutoRoutersPanelProps) {
+  const t = useMessages(copy);
   const canCreate = createScope !== "forbidden";
   const { data: deployments, isLoading } = useAutoRouters();
   const invalidateAutoRouters = useInvalidateAutoRouters();
@@ -61,11 +95,11 @@ export function AutoRoutersPanel({
     setIsDeleting(true);
     try {
       await modelDeleteCall(accessToken, deletingRouter.id);
-      toast.success(`Deleted auto router: ${deletingRouter.name}`);
+      toast.success(t("deleted", { name: deletingRouter.name }));
       setDeletingRouter(null);
       await invalidateAutoRouters();
     } catch (error) {
-      toast.fromError(`Failed to delete auto router: ${error}`);
+      toast.fromError(t("deleteError", { error: String(error) }));
     } finally {
       setIsDeleting(false);
     }
@@ -75,16 +109,13 @@ export function AutoRoutersPanel({
     <div className="w-full space-y-4">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-base font-semibold text-foreground">Auto routers</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Auto routers sit above your deployments and pick a model per request. They are called like any other model,
-            so clients keep using a single model name.
-          </p>
+          <h2 className="text-base font-semibold text-foreground">{t("title")}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t("description")}</p>
         </div>
         {canCreate && (
           <Button onClick={() => setIsCreating(true)} className="shrink-0">
             <Plus />
-            Add Auto Router
+            {t("add")}
           </Button>
         )}
       </div>
@@ -105,11 +136,8 @@ export function AutoRoutersPanel({
           className="max-h-[90vh] overflow-y-auto sm:max-w-4xl"
         >
           <DialogHeader>
-            <DialogTitle>Add Auto Router</DialogTitle>
-            <DialogDescription>
-              Choose a classifier to route each request to a model. Called like any other model, so clients keep using a
-              single model name.
-            </DialogDescription>
+            <DialogTitle>{t("add")}</DialogTitle>
+            <DialogDescription>{t("classifier")}</DialogDescription>
           </DialogHeader>
           <AddAutoRouterTab
             handleOk={handleCreated}
@@ -125,12 +153,12 @@ export function AutoRoutersPanel({
       {deletingRouter && (
         <DeleteResourceModal
           isOpen
-          title="Delete Auto Router"
-          message={`Are you sure you want to delete "${deletingRouter.name}"? Any client still calling this model name will start failing.`}
-          resourceInformationTitle="Auto router"
+          title={t("delete")}
+          message={t("deleteConfirm", { name: deletingRouter.name })}
+          resourceInformationTitle={t("resource")}
           resourceInformation={[
-            { label: "Name", value: deletingRouter.name },
-            { label: "Type", value: deletingRouter.typeLabel },
+            { label: t("name"), value: deletingRouter.name },
+            { label: t("type"), value: deletingRouter.typeLabel },
             { label: "ID", value: deletingRouter.id },
           ]}
           onCancel={() => setDeletingRouter(null)}

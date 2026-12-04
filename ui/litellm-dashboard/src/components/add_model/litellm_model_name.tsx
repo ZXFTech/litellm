@@ -1,3 +1,5 @@
+import { useMessages } from "@/i18n/locale";
+import { addModelMessages } from "./messages";
 import React from "react";
 import { MultiSelect } from "@/components/shared/MultiSelect";
 import { useFormContext, useWatch } from "react-hook-form";
@@ -21,6 +23,7 @@ const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
   discoveredModels,
   getPlaceholder,
 }) => {
+  const t = useMessages(addModelMessages);
   const form = useFormContext<MountedFormValues>();
   const modelValue = useWatch({ control: form.control, name: "model" });
   const selectedModels = Array.isArray(modelValue) ? modelValue : [modelValue];
@@ -114,12 +117,12 @@ const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
     <>
       <MountedFormField
         name="model"
-        label={labelWithHint("LiteLLM Model Name(s)", "The model name LiteLLM will send to the LLM API")}
+        label={labelWithHint(t("modelNames"), t("upstreamModelName"))}
         required
         rules={{
           validate: {
             required: requiredRule(
-              `Please enter ${selectedProvider === Providers.Azure ? "a deployment name" : "at least one model"}.`,
+              selectedProvider === Providers.Azure ? t("deploymentNameRequired") : t("modelsRequired"),
             ),
           },
         }}
@@ -133,8 +136,8 @@ const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
           return showPicker ? (
             <MultiSelect
               id={control.id}
-              placeholder="Select models"
-              emptyText="No models found"
+              placeholder={t("pickModels")}
+              emptyText={t("noModelsFound")}
               descriptionPosition={discoveredModels ? "inline" : "below"}
               value={pickedModels}
               onValueChange={(value: string[]) => {
@@ -143,11 +146,11 @@ const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
               }}
               options={[
                 {
-                  label: "Custom Model Name (Enter below)",
+                  label: t("customModel"),
                   value: "custom",
                 },
                 {
-                  label: `All ${selectedProvider ?? "provider"} Models (Wildcard)`,
+                  label: t("wildcardModels", { provider: selectedProvider ?? t("genericProvider") }),
                   value: "all-wildcard",
                 },
                 ...modelOptions,
@@ -165,7 +168,7 @@ const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
                 }
               }}
               onBlur={control.onBlur}
-              placeholder={selectedProvider === null ? "Select a provider first" : getPlaceholder(selectedProvider)}
+              placeholder={selectedProvider === null ? t("providerFirst") : getPlaceholder(selectedProvider)}
             />
           );
         }}
@@ -175,7 +178,7 @@ const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
         <MountedFormField
           name="custom_model_name"
           required
-          rules={{ validate: { required: requiredRule("Please enter a custom model name.") } }}
+          rules={{ validate: { required: requiredRule(t("customModelRequired")) } }}
           className="mt-2"
         >
           {(control) => (
@@ -183,9 +186,7 @@ const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
               id={control.id}
               value={(control.value as string | undefined) ?? ""}
               onBlur={control.onBlur}
-              placeholder={
-                selectedProvider === Providers.Azure ? "Enter Azure deployment name" : "Enter custom model name"
-              }
+              placeholder={selectedProvider === Providers.Azure ? t("enterAzureName") : t("enterCustomModel")}
               onChange={(event) => {
                 control.onChange(event);
                 handleCustomModelNameChange(event);
@@ -196,9 +197,7 @@ const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
       )}
       <div className="grid grid-cols-24">
         <p className="col-start-11 col-span-14 text-sm mb-3 mt-1">
-          {selectedProvider === Providers.Azure
-            ? "Your deployment name will be saved as the public model name, and LiteLLM will use 'azure/deployment-name' internally"
-            : "The model name LiteLLM will send to the LLM API"}
+          {selectedProvider === Providers.Azure ? t("azureModelNameUsage") : t("upstreamModelName")}
         </p>
       </div>
     </>

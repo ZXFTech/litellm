@@ -1,6 +1,8 @@
 import { fireEvent, renderWithProviders, screen, waitFor } from "../../../tests/test-utils";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
+import { LanguageSelector } from "@/components/LanguageSelector";
+import { AppLocaleProvider } from "@/i18n/locale";
 import AutoRouterRoutingTest from "./AutoRouterRoutingTest";
 import { testAutoRouterRouting } from "../networking";
 import { ComplexityRouterConfigPayload } from "./build_complexity_router_config";
@@ -93,6 +95,28 @@ describe("AutoRouterRoutingTest", () => {
     expect(await screen.findByTestId("auto-router-routing-test-routed-model")).toHaveTextContent("o3");
     expect(screen.getByText("REASONING")).toBeInTheDocument();
     expect(screen.queryByTestId("auto-router-routing-test-unconfigured")).not.toBeInTheDocument();
+  });
+
+  it("switches the routing preview to Chinese without translating the request or routed model", async () => {
+    const user = userEvent.setup();
+    vi.mocked(testAutoRouterRouting).mockResolvedValue(successResponse);
+    renderWithProviders(
+      <AppLocaleProvider>
+        <LanguageSelector />
+        <Harness />
+      </AppLocaleProvider>,
+    );
+
+    await user.click(screen.getByRole("radio", { name: "中文" }));
+    fireEvent.change(screen.getByPlaceholderText("粘贴一条用户会发送的提示词"), {
+      target: { value: "think step by step" },
+    });
+    await user.click(screen.getByRole("button", { name: "发送测试提示词" }));
+
+    expect(testAutoRouterRouting).toHaveBeenCalledWith("token", expectedRequest);
+    expect(await screen.findByText("路由至")).toBeVisible();
+    expect(screen.getByTestId("auto-router-routing-test-routed-model")).toHaveTextContent("o3");
+    await user.click(screen.getByRole("radio", { name: "English" }));
   });
 
   it("warns when the routed model is not a model group on this proxy", async () => {

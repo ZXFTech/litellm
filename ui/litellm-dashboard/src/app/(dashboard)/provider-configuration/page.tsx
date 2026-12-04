@@ -18,6 +18,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useUrlTab } from "@/hooks/useUrlTab";
+import { useAppLocale } from "@/i18n/locale";
 import { canCreateModels } from "@/utils/modelPermissions";
 import { internalUserRoles } from "@/utils/roles";
 import {
@@ -37,11 +38,6 @@ type Labels = (typeof copy)[Language];
 const PARAMETERS_TAB = "model-parameters";
 const API_KEY_TAB = "api-key-management";
 const TABS = [PARAMETERS_TAB, API_KEY_TAB] as const;
-
-const LANGUAGE_OPTIONS = [
-  { value: "en", label: "English" },
-  { value: "zh-CN", label: "中文" },
-] as const;
 
 function ReasoningDetails({
   reasoning,
@@ -301,7 +297,7 @@ export default function ProviderConfigurationPage() {
   const [provider, setProvider] = useState("");
   const [modelId, setModelId] = useState("");
   const [view, setView] = useState<View>("parameters");
-  const [language, setLanguage] = useState<Language>("en");
+  const { locale: language } = useAppLocale();
   const labels = copy[language];
   const models = catalog.data?.get(provider);
   const model = models?.find(({ id }) => id === modelId);
@@ -327,20 +323,12 @@ export default function ProviderConfigurationPage() {
       lang={language}
       className="mx-auto flex w-[calc(100%-2rem)] max-w-[1200px] flex-col gap-5 py-6 lg:w-[calc(100%-3rem)] min-[1600px]:w-[calc(100%-4rem)]"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">{labels.title}</h1>
-        <Segmented<Language>
-          label={labels.language}
-          value={language}
-          options={LANGUAGE_OPTIONS}
-          onChange={setLanguage}
-        />
-      </div>
+      <h1 className="text-2xl font-semibold tracking-tight">{labels.title}</h1>
       <Tabs value={activeTab} onValueChange={handleTabChange}>
         <div className="border-b">
           <TabsList variant="line" aria-label={labels.title}>
             <TabsTrigger value={PARAMETERS_TAB}>{labels.modelParameters}</TabsTrigger>
-            {canCreate && <TabsTrigger value={API_KEY_TAB}>api key 管理</TabsTrigger>}
+            {canCreate && <TabsTrigger value={API_KEY_TAB}>{labels.addModel}</TabsTrigger>}
           </TabsList>
         </div>
         <TabsContent value={PARAMETERS_TAB} className="space-y-5 pt-4">
@@ -428,7 +416,7 @@ export default function ProviderConfigurationPage() {
           )}
         </TabsContent>
         {canCreate && (
-          <TabsContent value={API_KEY_TAB} className="pt-4" lang="en">
+          <TabsContent value={API_KEY_TAB} className="pt-4">
             <AddModelPanel hideInlineApiKey />
           </TabsContent>
         )}

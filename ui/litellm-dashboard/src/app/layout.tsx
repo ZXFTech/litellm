@@ -10,6 +10,7 @@ import { AuthProvider } from "@/contexts/AuthContext";
 import ReactQueryProvider from "@/contexts/ReactQueryProvider";
 import HotkeysProvider from "@/contexts/HotkeysProvider";
 import { Toaster } from "@/components/ui/sonner";
+import { AppLocaleProvider } from "@/i18n/locale";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-dashboard" });
 
@@ -43,7 +44,9 @@ export default function RootLayout({
           <NuqsAdapter>
             <ReactQueryProvider>
               <HotkeysProvider>
-                <AuthProvider>{children}</AuthProvider>
+                <AppLocaleProvider>
+                  <AuthProvider>{children}</AuthProvider>
+                </AppLocaleProvider>
               </HotkeysProvider>
               <Toaster />
             </ReactQueryProvider>

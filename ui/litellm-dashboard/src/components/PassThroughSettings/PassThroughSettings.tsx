@@ -14,6 +14,32 @@ import AddPassThroughEndpoint from "../add_pass_through";
 import PassThroughInfoView from "../pass_through_info";
 import { toast } from "@/lib/toast";
 import { PassThroughEndpointsTable } from "./PassThroughEndpointsTable";
+import { useMessages } from "@/i18n/locale";
+
+const copy = {
+  en: {
+    deleted: "Endpoint deleted successfully.",
+    deleteError: "Error deleting the endpoint: {error}",
+    missing: "Endpoint not found",
+    title: "Pass Through Endpoints",
+    description: "Configure and manage your pass-through endpoints",
+    deleteTitle: "Delete Pass-Through Endpoint",
+    deleteConfirmation: "Are you sure you want to delete this pass-through endpoint? This action cannot be undone.",
+    cancel: "Cancel",
+    deleteAction: "Delete",
+  },
+  "zh-CN": {
+    deleted: "端点已删除",
+    deleteError: "无法删除端点：{error}",
+    missing: "找不到端点",
+    title: "透传端点",
+    description: "配置和管理透传端点",
+    deleteTitle: "删除透传端点",
+    deleteConfirmation: "确定删除此透传端点吗？此操作无法撤销。",
+    cancel: "取消",
+    deleteAction: "删除",
+  },
+};
 
 interface PassThroughSettingsProps {
   accessToken: string | null;
@@ -38,6 +64,7 @@ export interface passThroughItem {
 }
 
 const PassThroughSettings: React.FC<PassThroughSettingsProps> = ({ accessToken, userRole, userID, premiumUser }) => {
+  const t = useMessages(copy);
   const [generalSettings, setGeneralSettings] = useState<passThroughItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedEndpointId, setSelectedEndpointId] = useState<string | null>(null);
@@ -84,10 +111,10 @@ const PassThroughSettings: React.FC<PassThroughSettingsProps> = ({ accessToken, 
       const updatedSettings = generalSettings.filter((setting) => setting.id !== endpointToDelete);
       setGeneralSettings(updatedSettings);
 
-      toast.success("Endpoint deleted successfully.");
+      toast.success(t("deleted"));
     } catch (error) {
       console.error("Error deleting the endpoint:", error);
-      toast.fromError("Error deleting the endpoint: " + error);
+      toast.fromError(t("deleteError", { error: String(error) }));
     }
 
     setIsDeleteModalOpen(false);
@@ -107,7 +134,7 @@ const PassThroughSettings: React.FC<PassThroughSettingsProps> = ({ accessToken, 
     const selectedEndpoint = generalSettings.find((endpoint) => endpoint.id === selectedEndpointId);
 
     if (!selectedEndpoint) {
-      return <div>Endpoint not found</div>;
+      return <div>{t("missing")}</div>;
     }
 
     return (
@@ -125,8 +152,8 @@ const PassThroughSettings: React.FC<PassThroughSettingsProps> = ({ accessToken, 
   return (
     <div>
       <div className="mb-4">
-        <h2 className="text-lg font-semibold text-foreground">Pass Through Endpoints</h2>
-        <p className="text-sm text-muted-foreground">Configure and manage your pass-through endpoints</p>
+        <h2 className="text-lg font-semibold text-foreground">{t("title")}</h2>
+        <p className="text-sm text-muted-foreground">{t("description")}</p>
       </div>
 
       <AddPassThroughEndpoint
@@ -146,15 +173,13 @@ const PassThroughSettings: React.FC<PassThroughSettingsProps> = ({ accessToken, 
       <AlertDialog open={isDeleteModalOpen} onOpenChange={(open) => !open && cancelDelete()}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Pass-Through Endpoint</AlertDialogTitle>
-            <AlertDialogDescription>
-              Are you sure you want to delete this pass-through endpoint? This action cannot be undone.
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t("deleteTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("deleteConfirmation")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
             <Button variant="destructive" onClick={confirmDelete}>
-              Delete
+              {t("deleteAction")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

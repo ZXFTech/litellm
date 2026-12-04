@@ -1,3 +1,5 @@
+import { useAppLocale, useMessages } from "@/i18n/locale";
+import { addModelMessages } from "./messages";
 import React, { useEffect, useMemo } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useFormContext, useWatch } from "react-hook-form";
@@ -25,41 +27,57 @@ const sameMappings = (left: readonly ModelMapping[], right: readonly ModelMappin
       mapping.public_name === right[index].public_name && mapping.litellm_model === right[index].litellm_model,
   );
 
-const modelMappingsRule = {
+const modelMappingsRule = (required: string, invalidNames: string) => ({
   validator: async (_: unknown, value: unknown) => {
     if (!value || (value as ModelMapping[]).length === 0) {
-      throw new Error("At least one model mapping is required");
+      throw new Error(required);
     }
     const invalidMappings = (value as ModelMapping[]).filter(
       (mapping) => !mapping.public_name || mapping.public_name.trim() === "",
     );
     if (invalidMappings.length > 0) {
-      throw new Error("All model mappings must have valid public names");
+      throw new Error(invalidNames);
     }
   },
-};
+});
 
 const tooltipCodeClassName = "rounded-sm bg-background/20 px-1 py-0.5 font-mono text-xs";
 
 const ANTHROPIC_1M_HEADERS = JSON.stringify({ extra_headers: { "anthropic-beta": "context-1m-2025-08-07" } }, null, 2);
 
-const publicNameTooltipContent = (
-  <div className="flex flex-col gap-2 text-left font-normal">
-    <div>The name you specify in your API calls to LiteLLM Proxy</div>
-    <div>
-      <strong>Example:</strong> If you name your public model <code className={tooltipCodeClassName}>example-name</code>
-      , and choose <code className={tooltipCodeClassName}>openai/qwen-plus-latest</code> as the LiteLLM model
-    </div>
-    <div>
-      <strong>Usage:</strong> You make an API call to the LiteLLM proxy with{" "}
-      <code className={tooltipCodeClassName}>model = &quot;example-name&quot;</code>
-    </div>
-    <div>
-      <strong>Result:</strong> LiteLLM sends <code className={tooltipCodeClassName}>qwen-plus-latest</code> to the
-      provider
-    </div>
-  </div>
-);
+const PublicModelNameHeader = () => {
+  const t = useMessages(addModelMessages);
+  const tags = {
+    strong: (chunks: React.ReactNode) => <strong>{chunks}</strong>,
+    code: (chunks: React.ReactNode) => <code className={tooltipCodeClassName}>{chunks}</code>,
+  };
+  return (
+    <span className="flex items-center">
+      {t("publicModelName")}
+      <SimpleTooltip
+        content={
+          <div className="flex flex-col gap-2 text-left font-normal">
+            <div>{t("publicNameDescription")}</div>
+            <div>{t.rich("publicNameExample", tags)}</div>
+            <div>{t.rich("publicNameUsage", tags)}</div>
+            <div>{t.rich("publicNameResult", tags)}</div>
+          </div>
+        }
+        width="500px"
+      />
+    </span>
+  );
+};
+
+const LiteLLMModelNameHeader = () => {
+  const t = useMessages(addModelMessages);
+  return (
+    <span className="flex items-center">
+      {t("liteLLMModelName")}
+      <SimpleTooltip content={<div>{t("upstreamModelName")}</div>} width="360px" />
+    </span>
+  );
+};
 
 const PublicNameInput: React.FC<{ readonly index: number; readonly value: string }> = ({ index, value }) => {
   const form = useFormContext<MountedFormValues>();
@@ -97,30 +115,28 @@ const columns: ColumnDef<ModelMapping>[] = [
   {
     id: "public_name",
     accessorKey: "public_name",
-    header: () => (
-      <span className="flex items-center">
-        Public Model Name
-        <SimpleTooltip content={publicNameTooltipContent} width="500px" />
-      </span>
-    ),
+    header: PublicModelNameHeader,
     cell: ({ row }) => <PublicNameInput index={row.index} value={row.original.public_name} />,
   },
   {
     id: "litellm_model",
     accessorKey: "litellm_model",
-    header: () => (
-      <span className="flex items-center">
-        LiteLLM Model Name
-        <SimpleTooltip content={<div>The model name LiteLLM will send to the LLM API</div>} width="360px" />
-      </span>
-    ),
+    header: LiteLLMModelNameHeader,
   },
 ];
 
-const formatModalities = (modalities: readonly string[] | null | undefined): string =>
-  modalities?.length ? modalities.join(", ") : "Unknown";
+const modalityLabels: Readonly<Record<string, string>> = {
+  text: "文本",
+  image: "图像",
+  audio: "音频",
+  video: "视频",
+  file: "文件",
+  embedding: "向量嵌入",
+};
 
 const ConditionalPublicModelName: React.FC<ConditionalPublicModelNameProps> = ({ discoveredModels }) => {
+  const t = useMessages(addModelMessages);
+  const { locale } = useAppLocale();
   const form = useFormContext<MountedFormValues>();
 
   const modelValue = useWatch({ control: form.control, name: "model" }) || [];
@@ -142,20 +158,27 @@ const ConditionalPublicModelName: React.FC<ConditionalPublicModelNameProps> = ({
       return modelsById.get(modelId.slice(providerPrefix.length));
     };
 
+    const formatModalities = (modalities: readonly string[] | null | undefined) => {
+      if (!modalities?.length) return t("unknownModality");
+      return locale === "en"
+        ? modalities.join(", ")
+        : modalities.map((modality) => modalityLabels[modality] ?? modality).join("、");
+    };
+
     return [
       ...columns,
       {
         id: "input_modalities",
-        header: "Input Modalities",
+        header: t("inputModalities"),
         cell: ({ row }) => formatModalities(findModel(row.original.litellm_model)?.input_modalities),
       },
       {
         id: "output_modalities",
-        header: "Output Modalities",
+        header: t("outputModalities"),
         cell: ({ row }) => formatModalities(findModel(row.original.litellm_model)?.output_modalities),
       },
     ];
-  }, [discoveredModels, selectedProvider]);
+  }, [discoveredModels, selectedProvider, locale, t]);
 
   useEffect(() => {
     if (customModelName && selectedModels.includes("custom")) {
@@ -240,12 +263,12 @@ const ConditionalPublicModelName: React.FC<ConditionalPublicModelNameProps> = ({
       name="model_mappings"
       label={
         <span className="flex items-center">
-          Model Mappings
-          <SimpleTooltip content="Map public model names to LiteLLM model names for load balancing" />
+          {t("modelMappings")}
+          <SimpleTooltip content={t("modelMappingsHint")} />
         </span>
       }
       required
-      rules={{ validate: validatorRules(modelMappingsRule) }}
+      rules={{ validate: validatorRules(modelMappingsRule(t("requiredMapping"), t("invalidMappingNames"))) }}
       className="mb-4"
     >
       {(control) => (

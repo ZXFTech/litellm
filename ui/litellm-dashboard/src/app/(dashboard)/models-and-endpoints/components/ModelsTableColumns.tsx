@@ -13,7 +13,9 @@ import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Switch } from "@/components/ui/switch";
 import { getDisplayModelName } from "@/components/view_model/model_name_display";
+import { useAppLocale, useMessages, type AppLocale } from "@/i18n/locale";
 import { copyToClipboard, formatPerSecondCost } from "@/utils/dataUtils";
+import { allModelsCopy } from "./allModelsCopy";
 
 export const MODEL_ID_COLUMN_ID = "model_info_id";
 export const MODEL_NAME_COLUMN_ID = "model_name";
@@ -47,15 +49,16 @@ const COLUMN_ID_TO_SERVER_SORT_FIELD: Record<string, string> = {
 
 export const toServerSortField = (columnId: string): string => COLUMN_ID_TO_SERVER_SORT_FIELD[columnId] ?? columnId;
 
-const formatShortDate = (value: string | null | undefined): string | null => {
+const formatShortDate = (value: string | null | undefined, locale: AppLocale): string | null => {
   if (!value) {
     return null;
   }
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : formatCellDate(date, "date");
+  return Number.isNaN(date.getTime()) ? null : formatCellDate(date, "date", locale);
 };
 
 function ModelInformationCell({ model, displayName }: { model: ModelData; displayName: string }) {
+  const t = useMessages(allModelsCopy);
   const litellmModelName = model.litellm_model_name || "-";
 
   return (
@@ -85,26 +88,26 @@ function ModelInformationCell({ model, displayName }: { model: ModelData; displa
         <div className="flex flex-col gap-3">
           <div className="flex items-center gap-2">
             {model.provider ? <ProviderLogo provider={model.provider} className="size-4 shrink-0" /> : null}
-            <span className="truncate text-xs text-muted-foreground">{model.provider || "Unknown provider"}</span>
+            <span className="truncate text-xs text-muted-foreground">{model.provider || t("unknownProvider")}</span>
           </div>
           <div className="flex flex-col gap-0.5">
-            <span className="text-xs text-muted-foreground">Public Model Name</span>
+            <span className="text-xs text-muted-foreground">{t("publicModelName")}</span>
             <span className="truncate text-sm font-medium text-foreground" title={displayName}>
               {displayName}
             </span>
           </div>
           <div className="flex flex-col gap-0.5">
-            <span className="text-xs text-muted-foreground">LiteLLM Model Name</span>
+            <span className="text-xs text-muted-foreground">{t("litellmModelName")}</span>
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="truncate font-mono text-sm text-foreground" title={litellmModelName}>
                 {litellmModelName}
               </span>
               <button
                 type="button"
-                aria-label="Copy LiteLLM model name"
+                aria-label={t("copyLitellmModelName")}
                 data-testid={`copy-litellm-model-name-${model.model_info.id}`}
                 className="shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
-                onClick={() => void copyToClipboard(litellmModelName, "LiteLLM model name copied")}
+                onClick={() => void copyToClipboard(litellmModelName, t("litellmModelNameCopied"))}
               >
                 <Copy className="size-3.5" />
               </button>
@@ -117,15 +120,16 @@ function ModelInformationCell({ model, displayName }: { model: ModelData; displa
 }
 
 function CredentialsHeader() {
+  const t = useMessages(allModelsCopy);
   return (
     <span className="flex items-center gap-1">
-      Credentials
+      {t("credentials")}
       <HoverCard>
         <HoverCardTrigger
           render={
             <button
               type="button"
-              aria-label="About credential types"
+              aria-label={t("aboutCredentialTypes")}
               data-testid="credentials-header-info"
               className="cursor-pointer text-muted-foreground hover:text-foreground"
             />
@@ -135,24 +139,20 @@ function CredentialsHeader() {
         </HoverCardTrigger>
         <HoverCardContent align="start" className="w-80">
           <div className="flex flex-col gap-3">
-            <span className="text-sm font-medium text-foreground">Credential types</span>
+            <span className="text-sm font-medium text-foreground">{t("credentialTypes")}</span>
             <div className="flex flex-col gap-1">
               <span className="flex items-center gap-1.5 text-sm font-medium text-info">
                 <RefreshCw className="size-3.5" />
-                Reusable
+                {t("reusable")}
               </span>
-              <span className="text-xs text-muted-foreground">
-                Credentials saved in LiteLLM that can be added to models repeatedly.
-              </span>
+              <span className="text-xs text-muted-foreground">{t("reusableHelp")}</span>
             </div>
             <div className="flex flex-col gap-1">
               <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
                 <Pencil className="size-3.5" />
-                Manual
+                {t("manual")}
               </span>
-              <span className="text-xs text-muted-foreground">
-                Credentials added directly during model creation or defined in the config file.
-              </span>
+              <span className="text-xs text-muted-foreground">{t("manualHelp")}</span>
             </div>
           </div>
         </HoverCardContent>
@@ -162,11 +162,12 @@ function CredentialsHeader() {
 }
 
 function CredentialsCell({ credentialName, label }: { credentialName: string | undefined; label: string | undefined }) {
+  const t = useMessages(allModelsCopy);
   if (!credentialName) {
     return (
       <Badge variant="outline" className="gap-1 font-normal text-muted-foreground">
         <Pencil className="size-3" />
-        Manual
+        {t("manual")}
       </Badge>
     );
   }
@@ -182,10 +183,12 @@ function CredentialsCell({ credentialName, label }: { credentialName: string | u
 }
 
 function CreatedByCell({ model }: { model: ModelData }) {
+  const t = useMessages(allModelsCopy);
+  const { locale } = useAppLocale();
   const isConfigModel = !model.model_info?.db_model;
-  const createdAt = formatShortDate(model.model_info.created_at);
-  const primary = isConfigModel ? "Defined in config" : model.model_info.created_by || "Unknown";
-  const secondaryForDbModel = createdAt ?? "Unknown date";
+  const createdAt = formatShortDate(model.model_info.created_at, locale);
+  const primary = isConfigModel ? t("createdInConfig") : model.model_info.created_by || t("unknown");
+  const secondaryForDbModel = createdAt ?? t("unknownDate");
 
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
@@ -207,6 +210,7 @@ function CostRow({ label, value }: { label: string; value: string }) {
 }
 
 function CostsCell({ model }: { model: ModelData }) {
+  const t = useMessages(allModelsCopy);
   const { input_cost: inputCost, output_cost: outputCost, output_cost_per_second: perSecond } = model;
   const hasPerSecond = perSecond != null;
   const showInput = inputCost != null && (!hasPerSecond || Number(inputCost) > 0);
@@ -218,12 +222,12 @@ function CostsCell({ model }: { model: ModelData }) {
 
   return (
     <CellTooltip
-      content={hasPerSecond ? "Cost per 1M tokens; /s is cost per second of output" : "Cost per 1M tokens"}
+      content={t(hasPerSecond ? "costPerSecond" : "costPerMillion")}
       trigger={
         <div className="flex flex-col gap-0.5 whitespace-nowrap">
-          {showInput && <CostRow label="IN" value={`$${inputCost}`} />}
-          {showOutput && <CostRow label="OUT" value={`$${outputCost}`} />}
-          {hasPerSecond && <CostRow label="OUT" value={formatPerSecondCost(perSecond)} />}
+          {showInput && <CostRow label={t("costInput")} value={`$${inputCost}`} />}
+          {showOutput && <CostRow label={t("costOutput")} value={`$${outputCost}`} />}
+          {hasPerSecond && <CostRow label={t("costOutput")} value={formatPerSecondCost(perSecond)} />}
         </div>
       }
     />
@@ -231,6 +235,7 @@ function CostsCell({ model }: { model: ModelData }) {
 }
 
 function AccessGroupsCell({ accessGroups }: { accessGroups: string[] | null }) {
+  const t = useMessages(allModelsCopy);
   if (!accessGroups || accessGroups.length === 0) {
     return <span className="text-sm text-muted-foreground">-</span>;
   }
@@ -253,7 +258,7 @@ function AccessGroupsCell({ accessGroups }: { accessGroups: string[] | null }) {
           }
           trigger={
             <Badge variant="outline" className="shrink-0 cursor-default font-normal">
-              +{overflow.length} more
+              {t("moreGroups", { count: overflow.length })}
             </Badge>
           }
         />
@@ -281,6 +286,7 @@ function ModelRowActions({
   onDeleteClick,
   onTogglePauseClick,
 }: ModelRowActionsProps) {
+  const t = useMessages(allModelsCopy);
   const modelId = model.model_info?.id;
   const isConfigModel = !model.model_info?.db_model;
   const isAdmin = userRole === "Admin" && !isViewOnly;
@@ -290,17 +296,15 @@ function ModelRowActions({
 
   const resolvePauseTooltip = (): string => {
     if (isConfigModel) {
-      return "Config models cannot be paused from the dashboard. Pause is DB-backed.";
+      return t("configPauseDisabled");
     }
     if (!isAdmin) {
-      return "Only proxy admins can pause or resume a model.";
+      return t("pauseAdminOnly");
     }
-    return isBlocked ? "Resume model — restore normal routing." : "Pause model — stop routing requests until resumed.";
+    return t(isBlocked ? "resumeHint" : "pauseHint");
   };
 
-  const deleteTooltip = isConfigModel
-    ? "Config model cannot be deleted on the dashboard. Please delete it from the config file."
-    : "Delete model";
+  const deleteTooltip = t(isConfigModel ? "configDeleteDisabled" : "deleteModel");
 
   return (
     <div className="flex items-center justify-end gap-1.5">
@@ -319,7 +323,7 @@ function ModelRowActions({
                   size="sm"
                   checked={!isBlocked}
                   disabled={!isPauseToggleable}
-                  aria-label={isBlocked ? "Resume model" : "Pause model"}
+                  aria-label={t(isBlocked ? "resumeModel" : "pauseModel")}
                   data-testid={`model-pause-toggle-${modelId}`}
                   onCheckedChange={(nextChecked) => {
                     if (isPauseToggleable && onTogglePauseClick && modelId) {
@@ -339,7 +343,7 @@ function ModelRowActions({
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="Delete model"
+              aria-label={t("deleteModel")}
               data-testid={`model-delete-${modelId}`}
               disabled={isConfigModel || !canEditModel}
               className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
@@ -359,6 +363,7 @@ function ModelRowActions({
 }
 
 export interface ModelsTableColumnDeps {
+  t: (key: keyof typeof allModelsCopy.en) => string;
   userRole: string;
   userID: string;
   isViewOnly: boolean;
@@ -371,6 +376,7 @@ export interface ModelsTableColumnDeps {
 }
 
 export const getModelsTableColumns = ({
+  t,
   userRole,
   userID,
   isViewOnly,
@@ -384,8 +390,8 @@ export const getModelsTableColumns = ({
   {
     id: MODEL_ID_COLUMN_ID,
     accessorFn: (row) => row.model_info.id,
-    meta: { title: "Model ID" },
-    header: "Model ID",
+    meta: { title: t("modelId") },
+    header: t("modelId"),
     enableSorting: false,
     size: 140,
     minSize: 90,
@@ -400,8 +406,8 @@ export const getModelsTableColumns = ({
   {
     id: MODEL_NAME_COLUMN_ID,
     accessorFn: (row) => row.model_name ?? "",
-    meta: { title: "Model Information", skeleton: "twoLine" },
-    header: ({ column }) => <DataTableSortHeader column={column} title="Model Information" />,
+    meta: { title: t("modelInformation"), skeleton: "twoLine" },
+    header: ({ column }) => <DataTableSortHeader column={column} title={t("modelInformation")} />,
     enableSorting: true,
     size: 280,
     minSize: 160,
@@ -412,7 +418,7 @@ export const getModelsTableColumns = ({
   {
     id: CREDENTIALS_COLUMN_ID,
     accessorFn: (row) => row.litellm_params?.litellm_credential_name ?? "",
-    meta: { title: "Credentials" },
+    meta: { title: t("credentials") },
     header: () => <CredentialsHeader />,
     enableSorting: false,
     size: 180,
@@ -430,8 +436,8 @@ export const getModelsTableColumns = ({
   {
     id: CREATED_BY_COLUMN_ID,
     accessorFn: (row) => row.model_info.created_by ?? "",
-    meta: { title: "Created By", skeleton: "twoLine" },
-    header: ({ column }) => <DataTableSortHeader column={column} title="Created By" />,
+    meta: { title: t("createdBy"), skeleton: "twoLine" },
+    header: ({ column }) => <DataTableSortHeader column={column} title={t("createdBy")} />,
     enableSorting: true,
     size: 180,
     minSize: 110,
@@ -440,8 +446,8 @@ export const getModelsTableColumns = ({
   {
     id: UPDATED_AT_COLUMN_ID,
     accessorFn: (row) => row.model_info.updated_at ?? "",
-    meta: { title: "Updated At" },
-    header: ({ column }) => <DataTableSortHeader column={column} title="Updated At" />,
+    meta: { title: t("updatedAt") },
+    header: ({ column }) => <DataTableSortHeader column={column} title={t("updatedAt")} />,
     enableSorting: true,
     size: 140,
     minSize: 100,
@@ -450,8 +456,8 @@ export const getModelsTableColumns = ({
   {
     id: COSTS_COLUMN_ID,
     accessorFn: (row) => row.input_cost,
-    meta: { title: "Costs", numeric: true },
-    header: ({ column }) => <DataTableSortHeader column={column} title="Costs" />,
+    meta: { title: t("costs"), numeric: true },
+    header: ({ column }) => <DataTableSortHeader column={column} title={t("costs")} />,
     enableSorting: true,
     size: 130,
     minSize: 90,
@@ -460,8 +466,8 @@ export const getModelsTableColumns = ({
   {
     id: TEAM_ID_COLUMN_ID,
     accessorFn: (row) => row.model_info.team_id ?? "",
-    meta: { title: "Team ID" },
-    header: "Team ID",
+    meta: { title: t("teamId") },
+    header: t("teamId"),
     enableSorting: false,
     size: 140,
     minSize: 90,
@@ -476,8 +482,8 @@ export const getModelsTableColumns = ({
   {
     id: ACCESS_GROUPS_COLUMN_ID,
     accessorFn: (row) => row.model_info.access_groups ?? [],
-    meta: { title: "Model Access Group", skeleton: "chips" },
-    header: "Model Access Group",
+    meta: { title: t("accessGroup"), skeleton: "chips" },
+    header: t("accessGroup"),
     enableSorting: false,
     size: 200,
     minSize: 120,
@@ -486,22 +492,22 @@ export const getModelsTableColumns = ({
   {
     id: STATUS_COLUMN_ID,
     accessorFn: (row) => row.model_info.db_model,
-    meta: { title: "Source", skeleton: "badge" },
-    header: ({ column }) => <DataTableSortHeader column={column} title="Source" />,
+    meta: { title: t("source"), skeleton: "badge" },
+    header: ({ column }) => <DataTableSortHeader column={column} title={t("source")} />,
     enableSorting: true,
     size: 140,
     minSize: 100,
     cell: ({ row }) =>
       row.original.model_info.db_model ? (
-        <StatusBadge tone="info" label="DB Model" />
+        <StatusBadge tone="info" label={t("databaseModel")} />
       ) : (
-        <StatusBadge tone="neutral" label="Config Model" />
+        <StatusBadge tone="neutral" label={t("configModel")} />
       ),
   },
   {
     id: "actions",
-    meta: { title: "Actions", className: "text-right", headerClassName: "text-right" },
-    header: "Actions",
+    meta: { title: t("actions"), className: "text-right", headerClassName: "text-right" },
+    header: t("actions"),
     enableSorting: false,
     enableHiding: false,
     enableResizing: false,

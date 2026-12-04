@@ -1,6 +1,8 @@
 import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { LanguageSelector } from "@/components/LanguageSelector";
+import { AppLocaleProvider } from "@/i18n/locale";
 import { renderWithProviders, screen, testQueryClient, waitFor, within } from "../../../../tests/test-utils";
 import ProviderConfigurationPage from "./page";
 
@@ -85,7 +87,12 @@ afterEach(() => {
 
 it("translates the selected model in place and keeps its known and unknown values in JSON", async () => {
   const user = userEvent.setup();
-  renderWithProviders(<ProviderConfigurationPage />);
+  renderWithProviders(
+    <AppLocaleProvider>
+      <LanguageSelector />
+      <ProviderConfigurationPage />
+    </AppLocaleProvider>,
+  );
 
   const provider = await screen.findByRole("option", { name: "MiniMax Image" });
   await user.selectOptions(screen.getByRole("combobox", { name: "Provider" }), provider);
@@ -94,6 +101,7 @@ it("translates the selected model in place and keeps its known and unknown value
 
   await user.click(screen.getByRole("radio", { name: "中文" }));
   expect(screen.getByRole("heading", { name: "供应商配置" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "添加模型" })).toBeVisible();
   expect(screen.getByRole("button", { name: "minimax_image/image-01" })).toHaveAttribute("aria-pressed", "true");
   expect(within(screen.getByRole("region", { name: "模型能力" })).getByText("返回思考内容")).toBeVisible();
   const promptRow = screen.getByRole("row", { name: /^prompt / });
@@ -132,7 +140,7 @@ it("opens the complete Add Model form by keyboard and preserves the selected mod
   await user.click(parametersTab);
   await user.keyboard("{ArrowRight}{Enter}");
 
-  const form = within(await screen.findByRole("tabpanel", { name: "api key 管理" }));
+  const form = within(await screen.findByRole("tabpanel", { name: "Add Model" }));
   expect(form.getByRole("heading", { name: "Add Model" })).toBeVisible();
   expect(form.getByRole("combobox", { name: "Existing Credentials" })).toBeVisible();
   expect(form.queryByLabelText("API Key")).not.toBeInTheDocument();
@@ -150,7 +158,7 @@ it("opens the complete Add Model form by keyboard and preserves the selected mod
 it("fetches the selected credential's model list and shows the selected model's modalities", async () => {
   const user = userEvent.setup();
   renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "api-key-management" } });
-  const form = within(await screen.findByRole("tabpanel", { name: "api key 管理" }));
+  const form = within(await screen.findByRole("tabpanel", { name: "Add Model" }));
   const fetchModels = form.getByRole("button", { name: "Fetch available models" });
   expect(fetchModels).toBeDisabled();
 
@@ -178,6 +186,6 @@ it("keeps a view-only admin on model parameters when opening the API key tab URL
   renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "api-key-management" } });
 
   expect(screen.getByRole("tab", { name: "Model Parameters" })).toHaveAttribute("aria-selected", "true");
-  expect(screen.queryByRole("tab", { name: "api key 管理" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: "Add Model" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Add Model" })).not.toBeInTheDocument();
 });

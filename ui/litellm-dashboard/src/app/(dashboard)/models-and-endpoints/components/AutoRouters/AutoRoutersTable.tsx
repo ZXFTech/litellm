@@ -1,13 +1,28 @@
 "use client";
 
 import { SortingState } from "@tanstack/react-table";
-import { useMemo } from "react";
 
 import { DataTable } from "@/components/shared/DataTable";
 import { AutoRouterIcon } from "@/components/shared/table_cells";
 
-import { getAutoRoutersTableColumns } from "./AutoRoutersTableColumns";
+import { useAutoRoutersTableColumns } from "./AutoRoutersTableColumns";
 import { AutoRouterRow } from "./autoRouterRows";
+import { useMessages } from "@/i18n/locale";
+
+const copy = {
+  en: {
+    empty: "No auto routers yet",
+    createHint: "Create an auto router to pick the right model per request instead of pinning one.",
+    viewHint: "An auto router picks the right model per request instead of pinning one.",
+    loading: "Loading auto routers…",
+  },
+  "zh-CN": {
+    empty: "尚未配置自动路由器",
+    createHint: "创建自动路由器，为每个请求选择合适的模型。",
+    viewHint: "自动路由器为每个请求选择合适的模型。",
+    loading: "正在加载自动路由器…",
+  },
+};
 
 interface AutoRoutersTableProps {
   routers: AutoRouterRow[];
@@ -25,17 +40,14 @@ const DEFAULT_SORTING: SortingState = [
 ];
 
 function EmptyState({ canModify }: { canModify: boolean }) {
+  const t = useMessages(copy);
   return (
     <div className="flex flex-col items-center gap-1 py-6">
       <div className="mb-1 flex size-10 items-center justify-center rounded-lg bg-muted">
         <AutoRouterIcon size={20} className="text-muted-foreground" />
       </div>
-      <div className="text-sm font-medium text-foreground">No auto routers yet</div>
-      <div className="text-sm text-muted-foreground">
-        {canModify
-          ? "Create an auto router to pick the right model per request instead of pinning one."
-          : "An auto router picks the right model per request instead of pinning one."}
-      </div>
+      <div className="text-sm font-medium text-foreground">{t("empty")}</div>
+      <div className="text-sm text-muted-foreground">{canModify ? t("createHint") : t("viewHint")}</div>
     </div>
   );
 }
@@ -47,10 +59,8 @@ export function AutoRoutersTable({
   onRouterClick,
   onDeleteClick,
 }: AutoRoutersTableProps) {
-  const columns = useMemo(
-    () => getAutoRoutersTableColumns({ canModify, onRouterClick, onDeleteClick }),
-    [canModify, onRouterClick, onDeleteClick],
-  );
+  const t = useMessages(copy);
+  const columns = useAutoRoutersTableColumns({ canModify, onRouterClick, onDeleteClick });
 
   return (
     <DataTable
@@ -62,7 +72,7 @@ export function AutoRoutersTable({
       paginationMode="client"
       pageSizeOptions={PAGE_SIZE_OPTIONS}
       isLoading={isLoading}
-      loadingMessage="Loading auto routers…"
+      loadingMessage={t("loading")}
       noDataMessage={<EmptyState canModify={canModify} />}
       size="compact"
     />

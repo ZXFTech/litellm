@@ -1,3 +1,5 @@
+import { useMessages } from "@/i18n/locale";
+import { addModelMessages } from "./messages";
 import { Info } from "lucide-react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/shared/Alert";
@@ -23,6 +25,7 @@ const selectedModelNames = (value: unknown): string[] => {
 };
 
 export default function DecisionModelNote({ catalog, litellmProvider }: DecisionModelNoteProps) {
+  const t = useMessages(addModelMessages);
   const { control } = useFormContext<MountedFormValues>();
   const model = useWatch({ control, name: "model" });
 
@@ -31,22 +34,28 @@ export default function DecisionModelNote({ catalog, litellmProvider }: Decision
   }
 
   return (
-    <Alert variant="info" role="note" aria-label="Decision model notice" className="mb-4">
+    <Alert variant="info" role="note" aria-label={t("decisionNotice")} className="mb-4">
       <Info />
-      <AlertTitle>Decision model</AlertTitle>
+      <AlertTitle>{t("decisionModel")}</AlertTitle>
       <AlertDescription>
         <p>
-          For decision requests, call <code>/v1/decisions</code> (OpenAI format) or <code>/v1/systemone</code> (System
-          One format).{" "}
-          <a href={DECISIONS_DOCS_URL} target="_blank" rel="noopener noreferrer" className="underline">
-            How to call decision models
-          </a>
+          {t.rich("decisionCall", {
+            code: (value) => <code>{value}</code>,
+            docs: (value) => (
+              <a href={DECISIONS_DOCS_URL} target="_blank" rel="noopener noreferrer" className="underline">
+                {value}
+              </a>
+            ),
+          })}
         </p>
         <p>
-          After you add it,{" "}
-          <a href={uiHref(SYSTEM_ONE_PLAYGROUND_ROUTE)} className="underline">
-            test it in the Decisions playground
-          </a>
+          {t.rich("decisionPlaygroundHint", {
+            playground: (value) => (
+              <a href={uiHref(SYSTEM_ONE_PLAYGROUND_ROUTE)} className="underline">
+                {value}
+              </a>
+            ),
+          })}
         </p>
       </AlertDescription>
     </Alert>

@@ -1,8 +1,62 @@
+import { createTranslator } from "use-intl/core";
+import { useMessages } from "@/i18n/locale";
 import { createContext, useContext, useEffect, useState } from "react";
 import { useQuery, type UseQueryOptions } from "@tanstack/react-query";
 import { apiClient } from "@/components/networking";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import type { components } from "@/lib/http/schema";
+
+const availabilityMessages = {
+  en: {
+    checking: "Checking availability",
+    retryBeforeSave: "Could not check availability. Retry before saving.",
+    unavailable: "Availability unavailable",
+    used: "Used by this router",
+    remaining: "{remaining} of {limit} available",
+    contact: "Talk to our team",
+    note: "{label}: {availability}",
+    heuristicRouters: "Heuristic v2 routers",
+    capabilityRouters: "Capability routers",
+    fuseRouters: "Fuse v2 routers",
+    customTiers: "Custom tiers or prompts",
+    ruleTuning: "Rule-based tuning",
+    viewLimits: "View limits",
+    routingLimits: "Routing and customization limits",
+    limitHelp:
+      "Rule-based, Complexity, and OSS are unlimited with built-in settings. Choose or change tier models freely. Customization allowances are shared across this proxy.",
+    unlimited: "Unlimited",
+    customHelp:
+      "Custom tier definitions and written classifier instructions share one allowance. Built-in prompts and display-name changes do not use it.",
+    tuningHelp:
+      "Changing scoring rules, such as weights, thresholds, keywords, or custom dimensions, uses the Rule-based tuning allowance. It also applies to Heuristic first and Hybrid. Recorded settings on existing routers are preserved; new routers start from built-in rules.",
+    needHigherLimit: "Need a higher limit?",
+  },
+  "zh-CN": {
+    checking: "正在检查可用配额",
+    retryBeforeSave: "无法检查可用配额，请重试后再保存。",
+    unavailable: "无法获取配额",
+    used: "此路由器已占用",
+    remaining: "可用 {remaining} / {limit}",
+    contact: "联系我们的团队",
+    note: "{label}：{availability}",
+    heuristicRouters: "启发式 v2 路由器",
+    capabilityRouters: "能力路由器",
+    fuseRouters: "Fuse v2 路由器",
+    customTiers: "自定义层级或提示词",
+    ruleTuning: "基于规则的调优",
+    viewLimits: "查看限额",
+    routingLimits: "路由和自定义限额",
+    limitHelp:
+      "使用内置设置时，基于规则、复杂度和 OSS 路由器不限数量。可自由选择和更换层级模型。自定义配额由本网关共享。",
+    unlimited: "无限制",
+    customHelp: "自定义层级定义和分类说明共享一项配额。内置提示词和显示名称修改不占用该配额。",
+    tuningHelp:
+      "修改权重、阈值、关键词或自定义维度等评分规则会占用规则调优配额。启发式优先和混合模式也适用此配额。已有路由器保留原设置，新路由器从内置规则开始。",
+    needHigherLimit: "需要更高限额？",
+  },
+};
+
+const defaultTranslate = createTranslator({ locale: "en", messages: availabilityMessages.en });
 
 type Availability = components["schemas"]["AutoRouterAvailabilityResponse"];
 type Request = components["schemas"]["AutoRouterAvailabilityRequest"];
@@ -19,6 +73,7 @@ type AvailabilityState = {
 export const AutoRouterAvailabilityContext = createContext<AvailabilityState>({ isPending: true, isError: false });
 
 export const useAutoRouterAvailability = (accessToken: string, body: Request, enabled = true) => {
+  const t = useMessages(availabilityMessages);
   const serialized = JSON.stringify(body.complexity_router_config ?? null);
   const [debounced, setDebounced] = useState(serialized);
   useEffect(() => {
@@ -48,8 +103,8 @@ export const useAutoRouterAvailability = (accessToken: string, body: Request, en
   const isChecking = query.isFetching || query.isPlaceholderData || serialized !== debounced;
   const saveBlockedReason = () => {
     if (!enabled) return null;
-    if (query.isPending || isChecking) return "Checking availability";
-    if (query.isError || !query.data) return "Could not check availability. Retry before saving.";
+    if (query.isPending || isChecking) return t("checking");
+    if (query.isError || !query.data) return t("retryBeforeSave");
     return query.data.error ?? null;
   };
   return {
@@ -60,20 +115,27 @@ export const useAutoRouterAvailability = (accessToken: string, body: Request, en
   };
 };
 
-export const allowanceLabel = (allowance?: Allowance): string | null => {
-  if (!allowance?.available) return "Availability unavailable";
+export const allowanceLabel = (allowance?: Allowance, t = defaultTranslate): string | null => {
+  if (!allowance?.available) return t("unavailable");
   if (allowance.limit == null) return null;
-  if (allowance.used_by_this_router) return "Used by this router";
-  return `${allowance.remaining} of ${allowance.limit} available`;
+  if (allowance.used_by_this_router) return t("used");
+  return t("remaining", { remaining: String(allowance.remaining), limit: String(allowance.limit) });
 };
 
-const availabilityLabel = (state: AvailabilityState, key: string) => {
-  if (state.isPending || state.isChecking) return "Checking availability";
-  if (state.isError) return "Availability unavailable";
-  return allowanceLabel(state.data?.allowances.find((entry) => entry.key === key));
+const availabilityLabel = (state: AvailabilityState, key: string, t: typeof defaultTranslate) => {
+  if (state.isPending || state.isChecking) return t("checking");
+  if (state.isError) return t("unavailable");
+  return allowanceLabel(
+    state.data?.allowances.find((entry) => entry.key === key),
+    t,
+  );
 };
 
-export const useAllowanceLabel = (key: string) => availabilityLabel(useContext(AutoRouterAvailabilityContext), key);
+export const useAllowanceLabel = (key: string) => {
+  const state = useContext(AutoRouterAvailabilityContext);
+  const t = useMessages(availabilityMessages);
+  return availabilityLabel(state, key, t);
+};
 
 export const isAllowanceExhausted = (allowance?: Allowance) =>
   Boolean(allowance?.available && allowance.limit != null && allowance.remaining === 0) &&
@@ -82,6 +144,7 @@ export const isAllowanceExhausted = (allowance?: Allowance) =>
 export const AUTO_ROUTER_CONTACT_URL = "https://calendly.com/tin-berri/litellm-auto-router-pricing-discussion";
 
 export const AutoRouterContactLink = ({ features, message }: { features?: string[]; message?: string }) => {
+  const t = useMessages(availabilityMessages);
   const state = useContext(AutoRouterAvailabilityContext);
   if (state.isPending || state.isError || state.isChecking) return null;
   const exhausted = state.data?.allowances.some(
@@ -97,7 +160,7 @@ export const AutoRouterContactLink = ({ features, message }: { features?: string
         rel="noopener noreferrer"
         className="font-medium text-blue-600 hover:underline dark:text-blue-400"
       >
-        Talk to our team
+        {t("contact")}
       </a>
     </span>
   );
@@ -111,54 +174,46 @@ export const AutoRouterAllowanceLabel = ({ feature }: { feature: string }) => {
 };
 
 export const AutoRouterAllowanceNote = ({ feature, label }: { feature: string; label: string }) => {
+  const t = useMessages(availabilityMessages);
   const availability = useAllowanceLabel(feature);
   return availability ? (
     <p className="text-xs leading-5 text-muted-foreground">
-      {label}: {availability} <AutoRouterContactLink features={[feature]} />
+      {t("note", { label, availability })} <AutoRouterContactLink features={[feature]} />
     </p>
   ) : null;
 };
 
 export const AutoRouterLimits = () => {
+  const t = useMessages(availabilityMessages);
   const state = useContext(AutoRouterAvailabilityContext);
   const limits = [
-    ["heuristic_v2", "Heuristic v2 routers"],
-    ["capability", "Capability routers"],
-    ["llm_v2", "Fuse v2 routers"],
-    ["tier_or_classifier_prompt", "Custom tiers or prompts"],
-    ["heuristic_tuning", "Rule-based tuning"],
+    ["heuristic_v2", t("heuristicRouters")],
+    ["capability", t("capabilityRouters")],
+    ["llm_v2", t("fuseRouters")],
+    ["tier_or_classifier_prompt", t("customTiers")],
+    ["heuristic_tuning", t("ruleTuning")],
   ];
   return (
     <Popover>
       <PopoverTrigger className="shrink-0 whitespace-nowrap text-xs font-normal text-muted-foreground underline underline-offset-4 hover:text-foreground">
-        View limits
+        {t("viewLimits")}
       </PopoverTrigger>
       <PopoverContent align="end" className="w-96 max-w-[calc(100vw-2rem)] gap-3">
-        <PopoverTitle>Routing and customization limits</PopoverTitle>
-        <p className="text-xs leading-5 text-muted-foreground">
-          Rule-based, Complexity, and OSS are unlimited with built-in settings. Choose or change tier models freely.
-          Customization allowances are shared across this proxy.
-        </p>
+        <PopoverTitle>{t("routingLimits")}</PopoverTitle>
+        <p className="text-xs leading-5 text-muted-foreground">{t("limitHelp")}</p>
         <dl className="space-y-2 text-xs">
           {limits.map(([key, label]) => (
             <div key={key} className="flex items-center justify-between gap-3">
               <dt>{label}</dt>
               <dd className="shrink-0 tabular-nums text-muted-foreground">
-                {availabilityLabel(state, key) ?? "Unlimited"}
+                {availabilityLabel(state, key, t) ?? t("unlimited")}
               </dd>
             </div>
           ))}
         </dl>
-        <p className="text-xs leading-5 text-muted-foreground">
-          Custom tier definitions and written classifier instructions share one allowance. Built-in prompts and
-          display-name changes do not use it.
-        </p>
-        <p className="text-xs leading-5 text-muted-foreground">
-          Changing scoring rules, such as weights, thresholds, keywords, or custom dimensions, uses the Rule-based
-          tuning allowance. It also applies to Heuristic first and Hybrid. Recorded settings on existing routers are
-          preserved; new routers start from built-in rules.
-        </p>
-        <AutoRouterContactLink message="Need a higher limit?" />
+        <p className="text-xs leading-5 text-muted-foreground">{t("customHelp")}</p>
+        <p className="text-xs leading-5 text-muted-foreground">{t("tuningHelp")}</p>
+        <AutoRouterContactLink message={t("needHigherLimit")} />
       </PopoverContent>
     </Popover>
   );

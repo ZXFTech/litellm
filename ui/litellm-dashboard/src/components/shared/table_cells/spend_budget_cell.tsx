@@ -2,7 +2,25 @@
 
 import { InheritedBudgetHint, type InheritedBudgetGate } from "@/components/shared/InheritedBudgetHint";
 import { Meter, MeterIndicator, MeterTrack } from "@/components/shared/Meter";
+import { useMessages } from "@/i18n/locale";
 import { formatNumberWithCommas, getSpendString } from "@/utils/dataUtils";
+
+const copy = {
+  en: {
+    unlimited: "· Unlimited",
+    teamMemberBudget: "· {spend} of {budget} (team member)",
+    budget: "of {budget}",
+    teamMemberSpend: "team member spend {spend}",
+    meter: "{spend} of {budget}",
+  },
+  "zh-CN": {
+    unlimited: "· 无上限",
+    teamMemberBudget: "· {spend} / {budget}（团队成员）",
+    budget: "/ {budget}",
+    teamMemberSpend: "团队成员支出 {spend}",
+    meter: "{spend} / {budget}",
+  },
+};
 
 interface SpendBudgetCellProps {
   spend: number | null | undefined;
@@ -19,29 +37,6 @@ const meterTone = (pct: number): "default" | "warning" | "over" => {
   return "default";
 };
 
-const getBudgetLabel = (
-  budget: number | null,
-  usesTeamMemberBudget: boolean,
-  memberSpendText: string,
-  budgetDecimals: number,
-): string => {
-  if (budget === null) return "· Unlimited";
-  const formattedBudget = formatNumberWithCommas(budget, budgetDecimals);
-  if (usesTeamMemberBudget) return `· ${memberSpendText} of ¥${formattedBudget} (team member)`;
-  return `of ¥${formattedBudget}`;
-};
-
-const getMeterValueText = (
-  hasBudget: boolean,
-  budget: number | null,
-  meterSpendText: string,
-  budgetDecimals: number,
-): string => {
-  if (!hasBudget || budget === null) return "";
-  const formattedBudget = formatNumberWithCommas(budget, budgetDecimals);
-  return `${meterSpendText} of ¥${formattedBudget}`;
-};
-
 export function SpendBudgetCell({
   spend,
   maxBudget,
@@ -50,6 +45,7 @@ export function SpendBudgetCell({
   spendDecimals = 4,
   budgetDecimals = 0,
 }: SpendBudgetCellProps) {
+  const t = useMessages(copy);
   const spendValue = typeof spend === "number" && !Number.isNaN(spend) ? spend : 0;
   const ownBudget = maxBudget ?? null;
   const budget = ownBudget ?? teamMemberGate?.maxBudget ?? null;
@@ -62,9 +58,15 @@ export function SpendBudgetCell({
 
   const spendText = spendValue > 0 ? getSpendString(spendValue, spendDecimals) : "¥0.00";
   const memberSpendText = memberSpendValue > 0 ? getSpendString(memberSpendValue, spendDecimals) : "¥0.00";
-  const budgetLabel = getBudgetLabel(budget, usesTeamMemberBudget, memberSpendText, budgetDecimals);
-  const meterSpendText = usesTeamMemberBudget ? `team member spend ${memberSpendText}` : spendText;
-  const meterValueText = getMeterValueText(hasBudget, budget, meterSpendText, budgetDecimals);
+  const budgetText = budget === null ? null : `¥${formatNumberWithCommas(budget, budgetDecimals)}`;
+  const budgetLabel =
+    budgetText === null
+      ? t("unlimited")
+      : usesTeamMemberBudget
+        ? t("teamMemberBudget", { spend: memberSpendText, budget: budgetText })
+        : t("budget", { budget: budgetText });
+  const meterSpendText = usesTeamMemberBudget ? t("teamMemberSpend", { spend: memberSpendText }) : spendText;
+  const meterValueText = budgetText === null ? "" : t("meter", { spend: meterSpendText, budget: budgetText });
 
   return (
     <div className="flex min-w-[130px] flex-col gap-1">

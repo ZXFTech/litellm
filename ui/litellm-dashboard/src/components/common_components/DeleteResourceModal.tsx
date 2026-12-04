@@ -5,6 +5,22 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { useMessages } from "@/i18n/locale";
+
+const copy = {
+  en: {
+    confirm: "Type <name>{value}</name> to confirm deletion:",
+    cancel: "Cancel",
+    deleting: "Deleting...",
+    delete: "Delete",
+  },
+  "zh-CN": {
+    confirm: "输入 <name>{value}</name> 以确认删除：",
+    cancel: "取消",
+    deleting: "正在删除…",
+    delete: "删除",
+  },
+};
 
 interface DeleteResourceModalProps {
   isOpen: boolean;
@@ -35,6 +51,7 @@ export default function DeleteResourceModal({
   confirmLoading,
   requiredConfirmation,
 }: DeleteResourceModalProps) {
+  const t = useMessages(copy);
   const [requiredConfirmationInput, setRequiredConfirmationInput] = useState("");
 
   useEffect(() => {
@@ -78,7 +95,10 @@ export default function DeleteResourceModal({
           {requiredConfirmation && (
             <div className="mb-6 mt-4 pt-4 border-t border-border">
               <p className="block text-base font-medium text-foreground mb-2">
-                Type <span className="font-semibold text-destructive">{requiredConfirmation}</span> to confirm deletion:
+                {t.rich("confirm", {
+                  name: (name) => <span className="font-semibold text-destructive">{name}</span>,
+                  value: requiredConfirmation,
+                })}
               </p>
               <InputGroup className="rounded-md">
                 <InputGroupAddon>
@@ -96,14 +116,14 @@ export default function DeleteResourceModal({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onCancel} disabled={confirmLoading}>
-            Cancel
+            {t("cancel")}
           </Button>
           <Button
             variant="destructive"
             onClick={onOk}
             disabled={(!!requiredConfirmation && requiredConfirmationInput !== requiredConfirmation) || confirmLoading}
           >
-            {confirmLoading ? "Deleting..." : "Delete"}
+            {confirmLoading ? t("deleting") : t("delete")}
           </Button>
         </DialogFooter>
       </DialogContent>

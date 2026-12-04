@@ -8,6 +8,7 @@ import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import DeleteResourceModal from "@/components/common_components/DeleteResourceModal";
 import ModelSettingsModal from "@/components/model_dashboard/ModelSettingsModal/ModelSettingsModal";
 import { ModelData } from "@/components/model_dashboard/types";
+import { useMessages } from "@/i18n/locale";
 import { toast } from "@/lib/toast";
 import { isProxyAdminRole } from "@/utils/roles";
 import { uiHref } from "@/utils/uiHref";
@@ -36,6 +37,7 @@ import {
   MODEL_TABLE_SORT_COLUMN_IDS,
   toServerSortField,
 } from "./ModelsTableColumns";
+import { allModelsCopy } from "./allModelsCopy";
 
 const SEARCH_DEBOUNCE_WAIT_MS = 200;
 const DEFAULT_PAGE_SIZE = 50;
@@ -82,6 +84,7 @@ const AllModelsTab = ({
   setSelectedModelId,
   setSelectedTeamId,
 }: AllModelsTabProps) => {
+  const t = useMessages(allModelsCopy);
   const { data: modelCostMapData, isLoading: isLoadingModelCostMap } = useModelCostMap();
   const { accessToken, userId, userRole, isViewOnly } = useAuthorized();
   const { data: teams, isLoading: isLoadingTeams } = useTeams();
@@ -240,12 +243,12 @@ const AllModelsTab = ({
 
   const teamOptions = useMemo(
     () => [
-      { value: PERSONAL_TEAM_VALUE, label: "Personal" },
+      { value: PERSONAL_TEAM_VALUE, label: t("personal") },
       ...(teams ?? [])
         .filter((team) => team.team_id)
         .map((team) => ({ value: team.team_id, label: team.team_alias ? team.team_alias : team.team_id })),
     ],
-    [teams],
+    [teams, t],
   );
 
   const selectedTeam = useMemo(
@@ -263,7 +266,7 @@ const AllModelsTab = ({
     try {
       setDeleteLoading(true);
       await modelDeleteCall(accessToken, deleteModalModelId);
-      toast.success("Model deleted successfully");
+      toast.success(t("deleted"));
       queryClient.invalidateQueries({ queryKey: ["models", "list"] });
       refetchModels();
     } catch (error) {
@@ -281,7 +284,7 @@ const AllModelsTab = ({
       try {
         setPausingModelId(modelId);
         await modelPatchUpdateCall(accessToken, { blocked }, modelId);
-        toast.success(blocked ? "Model paused" : "Model resumed");
+        toast.success(t(blocked ? "pausedToast" : "resumedToast"));
         // invalidateQueries already schedules a refetch for active observers
         // on this key — no need to also call refetchModels() (would double-fetch).
         queryClient.invalidateQueries({ queryKey: ["models", "list"] });
@@ -292,7 +295,7 @@ const AllModelsTab = ({
         setPausingModelId(null);
       }
     },
-    [accessToken, queryClient],
+    [accessToken, queryClient, t],
   );
 
   const handleRefresh = useCallback(() => {
@@ -308,6 +311,11 @@ const AllModelsTab = ({
   }, []);
 
   const teamAccessLabel = selectedTeam?.team_alias || selectedTeam?.team_id || "";
+  const virtualKeysLink = (text: React.ReactNode) => (
+    <a href={uiHref("api-keys")} className="font-medium text-info hover:underline">
+      {text}
+    </a>
+  );
 
   return (
     <div className="w-full">
@@ -350,51 +358,39 @@ const AllModelsTab = ({
         {modelViewMode === "current_team" && (
           <div className="flex items-start gap-2 px-1 text-xs text-muted-foreground">
             <Info className="mt-0.5 size-3.5 shrink-0" />
-            {selectedTeamValue === PERSONAL_TEAM_VALUE ? (
-              <span>
-                To access these models, create a Virtual Key without selecting a team on the{" "}
-                <a href={uiHref("api-keys")} className="font-medium text-info hover:underline">
-                  Virtual Keys page
-                </a>
-                .
-              </span>
-            ) : (
-              <span>
-                To access these models, create a Virtual Key and select Team as &quot;{teamAccessLabel}&quot; on the{" "}
-                <a href={uiHref("api-keys")} className="font-medium text-info hover:underline">
-                  Virtual Keys page
-                </a>
-                .
-              </span>
-            )}
+            <span>
+              {selectedTeamValue === PERSONAL_TEAM_VALUE
+                ? t.rich("personalAccess", { link: virtualKeysLink })
+                : t.rich("teamAccess", { team: teamAccessLabel, link: virtualKeysLink })}
+            </span>
           </div>
         )}
       </div>
 
       <DeleteResourceModal
         isOpen={!!deleteModalModelId}
-        title="Delete Model"
-        alertMessage="This action cannot be undone."
-        message="Are you sure you want to delete this model?"
-        resourceInformationTitle="Model Information"
+        title={t("deleteTitle")}
+        alertMessage={t("irreversible")}
+        message={t("deleteQuestion")}
+        resourceInformationTitle={t("modelInformation")}
         resourceInformation={
           modelToDelete
             ? [
                 {
-                  label: "Model Name",
-                  value: modelToDelete.model_name || "Not Set",
+                  label: t("modelName"),
+                  value: modelToDelete.model_name || t("notSet"),
                 },
                 {
-                  label: "LiteLLM Model Name",
-                  value: modelToDelete.litellm_model_name || "Not Set",
+                  label: t("litellmModelName"),
+                  value: modelToDelete.litellm_model_name || t("notSet"),
                 },
                 {
-                  label: "Provider",
-                  value: modelToDelete.provider || "Not Set",
+                  label: t("provider"),
+                  value: modelToDelete.provider || t("notSet"),
                 },
                 {
-                  label: "Created By",
-                  value: modelToDelete.model_info?.created_by || "Not Set",
+                  label: t("createdBy"),
+                  value: modelToDelete.model_info?.created_by || t("notSet"),
                 },
               ]
             : []

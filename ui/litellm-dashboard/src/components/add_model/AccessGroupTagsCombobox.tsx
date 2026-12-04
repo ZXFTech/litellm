@@ -1,5 +1,8 @@
 "use client";
 
+import { useMessages } from "@/i18n/locale";
+import { addModelMessages } from "./messages";
+
 import React, { useState } from "react";
 import {
   Combobox,
@@ -32,6 +35,7 @@ const AccessGroupTagsCombobox: React.FC<AccessGroupTagsComboboxProps> = ({
   ariaDescribedBy,
 }) => {
   const anchor = useComboboxAnchor();
+  const t = useMessages(addModelMessages);
   const [query, setQuery] = useState("");
   const selected = value ?? [];
   const trimmedQuery = query.trim();
@@ -79,14 +83,14 @@ const AccessGroupTagsCombobox: React.FC<AccessGroupTagsComboboxProps> = ({
                 id={id}
                 aria-invalid={ariaInvalid}
                 aria-describedby={ariaDescribedBy}
-                placeholder="Select existing groups or type to create new ones"
+                placeholder={t("selectAccessGroups")}
               />
             </>
           )}
         </ComboboxValue>
       </ComboboxChips>
       <ComboboxContent anchor={anchor}>
-        <ComboboxEmpty>No access groups found</ComboboxEmpty>
+        <ComboboxEmpty>{t("noAccessGroups")}</ComboboxEmpty>
         <ComboboxList>
           {(group: string) => (
             <ComboboxItem key={group} value={group}>

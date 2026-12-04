@@ -16,18 +16,106 @@ import {
 } from "./heuristic_scoring_knobs";
 import CustomDimensionRows from "./CustomDimensionRows";
 import { customDimensionsError } from "./custom_dimensions";
+import { useMessages } from "@/i18n/locale";
+
+const copy = {
+  en: {
+    tierTitle: "Tier boundaries",
+    tierBlurb:
+      "The weighted score each tier starts at. Scores run from -1 to 1, and short or conversational prompts score below 0, so a negative boundary is a valid way to lift trivial traffic into a higher tier.",
+    tokenTitle: "Token thresholds",
+    tokenBlurb:
+      "Estimated prompt length, in tokens, that pushes the token count dimension to its floor or ceiling. Lengths between the two score neutral.",
+    weightsTitle: "Dimension weights",
+    weightsBlurb:
+      "Changing a weight rebalances the other built-in and custom weights to total 1.00. Save stores those values. Untouched routers keep their existing weights.",
+    simpleMedium: "Simple to Medium",
+    mediumComplex: "Medium to Complex",
+    complexReasoning: "Complex to Reasoning",
+    short: "Short below",
+    long: "Long above",
+    codePresence: "Code presence",
+    reasoningMarkers: "Reasoning markers",
+    technicalTerms: "Technical terms",
+    tokenCount: "Token count",
+    simpleIndicators: "Simple indicators",
+    multiStepPatterns: "Multi-step patterns",
+    questionComplexity: "Question complexity",
+    decreasing:
+      "These boundaries decrease, so every tier between them is unreachable and its traffic routes elsewhere.",
+    overlap: "The short threshold is not below the long one, so no prompt length scores neutral on length.",
+    advanced: "Advanced scoring",
+    overrideCount: "{count, plural, one {# override} other {# overrides}}",
+    optional:
+      "Every knob below is optional. Left untouched, the router follows the shipped defaults, so it picks up any recalibration of them rather than staying pinned to the numbers shown here.",
+    loading: "Loading the shipped defaults...",
+    loadFailure:
+      "Could not load the shipped defaults, so only values this router already overrides are shown. Saving still works, and an untouched knob keeps following the defaults.",
+    retry: "Retry",
+    total: "total {value}",
+    restoreWeights: "Restore default weights",
+    reset: "Reset to defaults",
+    weight: "{label} weight",
+    floor: "Reasoning override floor",
+    floorHint:
+      "Two or more reasoning markers promote a request to the reasoning tier, but only once its weighted score reaches this floor.",
+    followsBoundary: "Left untouched, it tracks the Simple to Medium boundary.",
+    currentBoundary: "Left untouched, it tracks the Simple to Medium boundary, currently {value}.",
+    promoteZero: "Set it to 0 to promote on the markers alone.",
+    minimum: "Minimum score",
+  },
+  "zh-CN": {
+    tierTitle: "档位阈值",
+    tierBlurb:
+      "各档位的最低加权得分。分数范围为 -1 到 1。简短或对话式提示可能低于 0，因此可用负阈值将此类请求分至较高档位。",
+    tokenTitle: "Token 阈值",
+    tokenBlurb: "按 token 数估算提示长度。低于下限或高于上限时，此维度分别取最低或最高分，区间内计中性分。",
+    weightsTitle: "评分维度权重",
+    weightsBlurb: "调整任一权重时，其他内置和自定义权重会重新分配，使总和保持为 1.00。保存后应用新权重。",
+    simpleMedium: "简单至中等",
+    mediumComplex: "中等至复杂",
+    complexReasoning: "复杂至推理",
+    short: "短提示上限",
+    long: "长提示下限",
+    codePresence: "是否包含代码",
+    reasoningMarkers: "推理标记",
+    technicalTerms: "技术术语",
+    tokenCount: "Token 数量",
+    simpleIndicators: "简单任务指标",
+    multiStepPatterns: "多步骤模式",
+    questionComplexity: "问题复杂度",
+    decreasing: "这些阈值没有从低到高排列。两者之间的档位无法命中，请求会路由到其他档位。",
+    overlap: "短提示阈值不低于长提示阈值，任何提示长度都不会获得中性分。",
+    advanced: "高级评分",
+    overrideCount: "{count} 项覆盖",
+    optional: "以下参数均为可选。未修改时，路由器使用内置默认值，并随默认值重新校准。",
+    loading: "正在加载内置默认值…",
+    loadFailure: "无法加载内置默认值，仅显示此路由器已覆盖的参数。仍可保存，未修改的参数继续使用默认值。",
+    retry: "重试",
+    total: "合计 {value}",
+    restoreWeights: "恢复默认权重",
+    reset: "恢复默认设置",
+    weight: "{label}权重",
+    floor: "提升至推理档位的最低分",
+    floorHint: "请求包含两个或更多推理标记，且加权得分达到此最低值时，才会提升至推理档位。",
+    followsBoundary: "未设置时，使用简单至中等档位的阈值。",
+    currentBoundary: "未设置时，使用简单至中等档位的阈值，当前值为 {value}。",
+    promoteZero: "设为 0 时，仅依据推理标记提升档位。",
+    minimum: "最低分",
+  },
+};
 
 export type KnobGroup = "tier_boundaries" | "token_thresholds" | "dimension_weights";
 
 interface GroupSpec {
   group: KnobGroup;
-  title: string;
-  blurb: string;
+  title: keyof typeof copy.en;
+  blurb: keyof typeof copy.en;
   min: number;
   max?: number;
   step: number;
   withSlider: boolean;
-  labels: Record<string, string>;
+  labels: Readonly<Record<string, keyof typeof copy.en>>;
 }
 
 const OVERRIDE_FLOOR_ID = "reasoning-override-min-score";
@@ -35,52 +123,56 @@ const OVERRIDE_FLOOR_ID = "reasoning-override-min-score";
 const GROUPS: GroupSpec[] = [
   {
     group: "tier_boundaries",
-    title: "Tier boundaries",
-    blurb:
-      "The weighted score each tier starts at. Scores run from -1 to 1, and short or conversational prompts score below 0, so a negative boundary is a valid way to lift trivial traffic into a higher tier.",
+    title: "tierTitle",
+    blurb: "tierBlurb",
     min: -1,
     max: 1,
     step: 0.01,
     withSlider: false,
     labels: {
-      simple_medium: "Simple to Medium",
-      medium_complex: "Medium to Complex",
-      complex_reasoning: "Complex to Reasoning",
+      simple_medium: "simpleMedium",
+      medium_complex: "mediumComplex",
+      complex_reasoning: "complexReasoning",
     },
   },
   {
     group: "token_thresholds",
-    title: "Token thresholds",
-    blurb:
-      "Estimated prompt length, in tokens, that pushes the token count dimension to its floor or ceiling. Lengths between the two score neutral.",
+    title: "tokenTitle",
+    blurb: "tokenBlurb",
     min: 0,
     step: 1,
     withSlider: false,
-    labels: { simple: "Short below", complex: "Long above" },
+    labels: { simple: "short", complex: "long" },
   },
   {
     group: "dimension_weights",
-    title: "Dimension weights",
-    blurb:
-      "Changing a weight rebalances the other built-in and custom weights to total 1.00. Save stores those values. Untouched routers keep their existing weights.",
+    title: "weightsTitle",
+    blurb: "weightsBlurb",
     min: 0,
     max: 1,
     step: 0.01,
     withSlider: true,
-    labels: {},
+    labels: {
+      codePresence: "codePresence",
+      reasoningMarkers: "reasoningMarkers",
+      technicalTerms: "technicalTerms",
+      tokenCount: "tokenCount",
+      simpleIndicators: "simpleIndicators",
+      multiStepPatterns: "multiStepPatterns",
+      questionComplexity: "questionComplexity",
+    },
   },
 ];
 
 /** Why a group is currently misconfigured, or null. Never blocks the save: a router written this way in
  *  config.yaml would otherwise be uneditable here for every unrelated change. */
-const warn = (group: KnobGroup, values: Record<string, number>): string | null => {
+const warn = (group: KnobGroup, values: Record<string, number>): "decreasing" | "overlap" | null => {
   if (
     group === "tier_boundaries" &&
     (values.simple_medium > values.medium_complex || values.medium_complex > values.complex_reasoning)
   )
-    return "These boundaries decrease, so every tier between them is unreachable and its traffic routes elsewhere.";
-  if (group === "token_thresholds" && values.simple >= values.complex)
-    return "The short threshold is not below the long one, so no prompt length scores neutral on length.";
+    return "decreasing";
+  if (group === "token_thresholds" && values.simple >= values.complex) return "overlap";
   return null;
 };
 
@@ -90,6 +182,7 @@ interface HeuristicScoringConfigProps {
 }
 
 const HeuristicScoringConfig: React.FC<HeuristicScoringConfigProps> = ({ value, onChange }) => {
+  const t = useMessages(copy);
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState<{ id: string; raw: string } | null>(null);
   const { data: defaults, isPending, isError, refetch } = useComplexityScorerDefaults();
@@ -148,33 +241,27 @@ const HeuristicScoringConfig: React.FC<HeuristicScoringConfigProps> = ({ value, 
         <ChevronDown
           className={`size-4 shrink-0 text-muted-foreground transition-transform ${isOpen ? "rotate-180" : ""}`}
         />
-        <span className="text-sm font-medium">Advanced scoring</span>
+        <span className="text-sm font-medium">{t("advanced")}</span>
         {overrides > 0 && (
           <Badge variant="secondary" data-testid="advanced-scoring-override-count">
-            {overrides} {overrides === 1 ? "override" : "overrides"}
+            {t("overrideCount", { count: overrides })}
           </Badge>
         )}
       </CollapsibleTrigger>
 
       <CollapsibleContent>
         <div className="mt-3 space-y-6 pl-6">
-          <p className="text-xs text-muted-foreground">
-            Every knob below is optional. Left untouched, the router follows the shipped defaults, so it picks up any
-            recalibration of them rather than staying pinned to the numbers shown here.
-          </p>
+          <p className="text-xs text-muted-foreground">{t("optional")}</p>
 
           {isPending ? (
-            <p className="text-xs text-muted-foreground">Loading the shipped defaults...</p>
+            <p className="text-xs text-muted-foreground">{t("loading")}</p>
           ) : (
             <>
               {isError && (
                 <div className="flex items-start gap-2" role="alert">
-                  <p className="text-xs font-medium text-destructive">
-                    Could not load the shipped defaults, so only values this router already overrides are shown. Saving
-                    still works, and an untouched knob keeps following the defaults.
-                  </p>
+                  <p className="text-xs font-medium text-destructive">{t("loadFailure")}</p>
                   <Button type="button" variant="link" size="xs" onClick={() => void refetch()}>
-                    Retry
+                    {t("retry")}
                   </Button>
                 </div>
               )}
@@ -196,12 +283,12 @@ const HeuristicScoringConfig: React.FC<HeuristicScoringConfigProps> = ({ value, 
                   <section key={spec.group} className="space-y-2">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium">{spec.title}</span>
+                        <span className="text-sm font-medium">{t(spec.title)}</span>
                         {/* Only a known dimension set has a meaningful total; summing the overrides
                             alone would state a total that is not the router's. */}
                         {spec.withSlider && defaults !== undefined && (
                           <span className="text-xs text-muted-foreground" data-testid="dimension-weight-total">
-                            total {total.toFixed(2)}
+                            {t("total", { value: total.toFixed(2) })}
                           </span>
                         )}
                       </div>
@@ -220,15 +307,16 @@ const HeuristicScoringConfig: React.FC<HeuristicScoringConfigProps> = ({ value, 
                             });
                           }}
                         >
-                          {spec.withSlider ? "Restore default weights" : "Reset to defaults"}
+                          {spec.withSlider ? t("restoreWeights") : t("reset")}
                         </Button>
                       )}
                     </div>
-                    <p className="text-xs text-muted-foreground">{spec.blurb}</p>
+                    <p className="text-xs text-muted-foreground">{t(spec.blurb)}</p>
 
                     {Object.keys(effective).map((key) => {
                       const id = `${spec.group}-${key}`;
-                      const label = spec.labels[key] ?? dimensionLabel(key);
+                      const labelKey = spec.labels[key];
+                      const label = labelKey ? t(labelKey) : dimensionLabel(key);
                       return (
                         <div key={key} className="flex items-center gap-3">
                           <Label htmlFor={id} className="w-44 text-xs font-normal">
@@ -245,7 +333,7 @@ const HeuristicScoringConfig: React.FC<HeuristicScoringConfigProps> = ({ value, 
                                 commit(spec, effective, key, String(Array.isArray(next) ? next[0] : next))
                               }
                               className="flex-1"
-                              aria-label={`${label} weight`}
+                              aria-label={t("weight", { label })}
                             />
                           )}
                           <Input
@@ -289,7 +377,7 @@ const HeuristicScoringConfig: React.FC<HeuristicScoringConfigProps> = ({ value, 
                     )}
                     {problem && (
                       <p className="text-xs font-medium text-destructive" role="alert">
-                        {problem}
+                        {t(problem)}
                       </p>
                     )}
                   </section>
@@ -298,7 +386,7 @@ const HeuristicScoringConfig: React.FC<HeuristicScoringConfigProps> = ({ value, 
 
               <section className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium">Reasoning override floor</span>
+                  <span className="text-sm font-medium">{t("floor")}</span>
                   {value.reasoning_override_min_score !== undefined && (
                     <Button
                       type="button"
@@ -306,21 +394,20 @@ const HeuristicScoringConfig: React.FC<HeuristicScoringConfigProps> = ({ value, 
                       size="xs"
                       onClick={() => onChange({ ...value, reasoning_override_min_score: undefined })}
                     >
-                      Reset to defaults
+                      {t("reset")}
                     </Button>
                   )}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Two or more reasoning markers promote a request to the reasoning tier, but only once its weighted
-                  score reaches this floor.{" "}
+                  {t("floorHint")}{" "}
                   {trackedFloor === undefined
-                    ? "Left untouched, it tracks the Simple to Medium boundary."
-                    : `Left untouched, it tracks the Simple to Medium boundary, currently ${trackedFloor.toFixed(2)}.`}{" "}
-                  Set it to 0 to promote on the markers alone.
+                    ? t("followsBoundary")
+                    : t("currentBoundary", { value: trackedFloor.toFixed(2) })}{" "}
+                  {t("promoteZero")}
                 </p>
                 <div className="flex items-center gap-3">
                   <Label htmlFor={OVERRIDE_FLOOR_ID} className="w-44 text-xs font-normal">
-                    Minimum score
+                    {t("minimum")}
                   </Label>
                   <Input
                     id={OVERRIDE_FLOOR_ID}

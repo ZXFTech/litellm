@@ -1,12 +1,69 @@
 "use client";
 
 import { ColumnDef } from "@tanstack/react-table";
+import { useMemo } from "react";
 import { Info, Play, RefreshCw } from "lucide-react";
 
 import { Team } from "@/components/key_team_helpers/key_list";
 import { createSelectionColumn, DataTableSortHeader } from "@/components/shared/DataTable";
 import { IdentityCell, StatusBadge, type StatusTone } from "@/components/shared/table_cells";
 import { cn } from "@/lib/cva.config";
+import { useMessages } from "@/i18n/locale";
+
+const copy = {
+  en: {
+    unknown: "unknown",
+    healthy: "healthy",
+    unhealthy: "unhealthy",
+    waiting: "none",
+    checking: "Checking...",
+    checkingStatus: "checking",
+    rerun: "Re-run Health Check",
+    run: "Run Health Check",
+    select: "Select {model}",
+    modelId: "Model ID",
+    modelName: "Model Name",
+    team: "Team Alias",
+    status: "Health Status",
+    response: "View response details",
+    error: "Error Details",
+    noErrors: "No errors",
+    fullError: "View full error details",
+    lastCheck: "Last Check",
+    lastSuccess: "Last Success",
+    actions: "Actions",
+    neverChecked: "Never checked",
+    inProgress: "Check in progress...",
+    neverSucceeded: "Never succeeded",
+    none: "None",
+  },
+  "zh-CN": {
+    unknown: "未知",
+    healthy: "正常",
+    unhealthy: "异常",
+    waiting: "未检查",
+    checking: "正在检查…",
+    checkingStatus: "正在检查",
+    rerun: "重新运行健康检查",
+    run: "运行健康检查",
+    select: "选择 {model}",
+    modelId: "模型 ID",
+    modelName: "模型名称",
+    team: "团队别名",
+    status: "健康状态",
+    response: "查看响应详情",
+    error: "错误详情",
+    noErrors: "没有错误",
+    fullError: "查看完整错误",
+    lastCheck: "最近检查",
+    lastSuccess: "最近成功",
+    actions: "操作",
+    neverChecked: "从未检查",
+    inProgress: "正在检查…",
+    neverSucceeded: "从未成功",
+    none: "无",
+  },
+};
 
 export interface HealthStatus {
   status: string;
@@ -49,15 +106,17 @@ const NEVER_CHECKED = "Never checked";
 const CHECK_IN_PROGRESS = "Check in progress...";
 const NEVER_SUCCEEDED = "Never succeeded";
 const NONE = "None";
+const STATUS_LABELS: Readonly<Record<string, keyof typeof copy.en>> = {
+  healthy: "healthy",
+  unhealthy: "unhealthy",
+  checking: "checkingStatus",
+  none: "waiting",
+};
 
 function HealthStatusBadge({ status }: { status: string }) {
-  const tone = HEALTH_STATUS_TONES[status];
-  if (!tone) {
-    return <StatusBadge tone="neutral" label="unknown" />;
-  }
-  return <StatusBadge tone={tone} label={status} />;
+  const t = useMessages(copy);
+  return <StatusBadge tone={HEALTH_STATUS_TONES[status] ?? "neutral"} label={t(STATUS_LABELS[status] ?? "unknown")} />;
 }
-
 function DotPulse({ className }: { className: string }) {
   return (
     <div className="flex space-x-1">
@@ -93,16 +152,6 @@ function DetailButton({
   );
 }
 
-function runButtonLabel(isLoading: boolean, hasExistingStatus: boolean): string {
-  if (isLoading) {
-    return "Checking...";
-  }
-  if (hasExistingStatus) {
-    return "Re-run Health Check";
-  }
-  return "Run Health Check";
-}
-
 function RunButtonIcon({ isLoading, hasExistingStatus }: { isLoading: boolean; hasExistingStatus: boolean }) {
   if (isLoading) {
     return <DotPulse className="size-1 bg-border" />;
@@ -120,9 +169,10 @@ function RunHealthCheckButton({
   model: HealthCheckData;
   onRunHealthCheck: (modelId: string) => void;
 }) {
+  const t = useMessages(copy);
   const isLoading = model.health_loading;
   const hasExistingStatus = Boolean(model.health_status) && model.health_status !== "none";
-  const label = runButtonLabel(isLoading, hasExistingStatus);
+  const label = t(isLoading ? "checking" : hasExistingStatus ? "rerun" : "run");
 
   return (
     <button
@@ -207,7 +257,7 @@ export interface HealthChecksTableColumnsDeps {
   teams?: Team[] | null;
 }
 
-export const getHealthChecksTableColumns = ({
+export const useHealthChecksTableColumns = ({
   modelHealthStatuses,
   getDisplayModelName,
   onRunHealthCheck,
@@ -215,199 +265,215 @@ export const getHealthChecksTableColumns = ({
   onShowSuccess,
   onSelectModel,
   teams,
-}: HealthChecksTableColumnsDeps): ColumnDef<HealthCheckData>[] => [
-  createSelectionColumn<HealthCheckData>({
-    rowAriaLabel: (row) => `Select ${row.original.model_info?.id ?? row.original.model_name}`,
-  }),
-  {
-    id: "model_id",
-    accessorFn: (row) => row.model_info?.id ?? "",
-    meta: { title: "Model ID" },
-    header: ({ column }) => <DataTableSortHeader column={column} title="Model ID" variant="header-cycle" />,
-    size: 220,
-    enableSorting: true,
-    sortingFn: "alphanumeric",
-    cell: ({ row }) => {
-      const modelId = row.original.model_info?.id ?? "";
-      return (
-        <IdentityCell
-          title={modelId}
-          titleClassName="font-mono text-xs text-primary"
-          onClick={onSelectModel ? () => onSelectModel(modelId) : undefined}
-        />
-      );
-    },
-  },
-  {
-    id: "model_name",
-    accessorKey: "model_name",
-    meta: { title: "Model Name" },
-    header: ({ column }) => <DataTableSortHeader column={column} title="Model Name" variant="header-cycle" />,
-    size: 200,
-    enableSorting: true,
-    sortingFn: "alphanumeric",
-    cell: ({ row }) => {
-      const displayName = getDisplayModelName(row.original) || row.original.model_name;
-      return (
-        <span className="block max-w-50 truncate text-sm font-medium" title={displayName}>
-          {displayName}
-        </span>
-      );
-    },
-  },
-  {
-    id: "team_id",
-    accessorFn: (row) => row.model_info?.team_id ?? "",
-    meta: { title: "Team Alias" },
-    header: ({ column }) => <DataTableSortHeader column={column} title="Team Alias" variant="header-cycle" />,
-    size: 160,
-    enableSorting: true,
-    sortingFn: "alphanumeric",
-    cell: ({ row }) => {
-      const teamId = row.original.model_info?.team_id;
-      if (!teamId) {
-        return <span className="text-sm text-muted-foreground">-</span>;
-      }
-      const teamAlias = teams?.find((team) => team.team_id === teamId)?.team_alias || teamId;
-      return (
-        <span className="block max-w-40 truncate text-sm" title={teamAlias}>
-          {teamAlias}
-        </span>
-      );
-    },
-  },
-  {
-    id: "health_status",
-    accessorKey: "health_status",
-    meta: { title: "Health Status", skeleton: "badge" },
-    header: ({ column }) => <DataTableSortHeader column={column} title="Health Status" variant="header-cycle" />,
-    size: 170,
-    enableSorting: true,
-    sortingFn: (rowA, rowB) => {
-      const statusA = (rowA.getValue("health_status") as string) || "unknown";
-      const statusB = (rowB.getValue("health_status") as string) || "unknown";
-      const orderA = HEALTH_STATUS_ORDER[statusA] ?? 4;
-      const orderB = HEALTH_STATUS_ORDER[statusB] ?? 4;
-      return orderA - orderB;
-    },
-    cell: ({ row }) => {
-      const model = row.original;
-
-      if (model.health_loading) {
-        return (
-          <div className="flex items-center space-x-2">
-            <DotPulse className="size-2 bg-indigo-500" />
-            <span className="text-sm text-muted-foreground">Checking...</span>
-          </div>
-        );
-      }
-
-      const modelId = model.model_info?.id ?? "";
-      const displayName = getDisplayModelName(model) || model.model_name;
-      const successResponse = modelHealthStatuses[modelId]?.successResponse;
-      const hasSuccessResponse = model.health_status === "healthy" && successResponse !== undefined;
-
-      return (
-        <div className="flex items-center space-x-2">
-          <HealthStatusBadge status={model.health_status} />
-          {hasSuccessResponse && (
-            <DetailButton
-              label="View response details"
-              testId="view-health-success-btn"
-              className="text-success hover:bg-success/10 "
-              onClick={() => onShowSuccess(displayName, successResponse)}
+}: HealthChecksTableColumnsDeps): ColumnDef<HealthCheckData>[] => {
+  const t = useMessages(copy);
+  return useMemo<ColumnDef<HealthCheckData>[]>(
+    () => [
+      createSelectionColumn<HealthCheckData>({
+        rowAriaLabel: (row) => t("select", { model: row.original.model_info?.id ?? row.original.model_name }),
+      }),
+      {
+        id: "model_id",
+        accessorFn: (row) => row.model_info?.id ?? "",
+        meta: { title: t("modelId") },
+        header: ({ column }) => <DataTableSortHeader column={column} title={t("modelId")} variant="header-cycle" />,
+        size: 220,
+        enableSorting: true,
+        sortingFn: "alphanumeric",
+        cell: ({ row }) => {
+          const modelId = row.original.model_info?.id ?? "";
+          return (
+            <IdentityCell
+              title={modelId}
+              titleClassName="font-mono text-xs text-primary"
+              onClick={onSelectModel ? () => onSelectModel(modelId) : undefined}
             />
-          )}
-        </div>
-      );
-    },
-  },
-  {
-    id: "health_error",
-    accessorKey: "health_error",
-    meta: { title: "Error Details" },
-    header: "Error Details",
-    size: 240,
-    enableSorting: false,
-    cell: ({ row }) => {
-      const model = row.original;
-      const modelId = model.model_info?.id ?? "";
-      const healthStatus = modelHealthStatuses[modelId];
+          );
+        },
+      },
+      {
+        id: "model_name",
+        accessorKey: "model_name",
+        meta: { title: t("modelName") },
+        header: ({ column }) => <DataTableSortHeader column={column} title={t("modelName")} variant="header-cycle" />,
+        size: 200,
+        enableSorting: true,
+        sortingFn: "alphanumeric",
+        cell: ({ row }) => {
+          const displayName = getDisplayModelName(row.original) || row.original.model_name;
+          return (
+            <span className="block max-w-50 truncate text-sm font-medium" title={displayName}>
+              {displayName}
+            </span>
+          );
+        },
+      },
+      {
+        id: "team_id",
+        accessorFn: (row) => row.model_info?.team_id ?? "",
+        meta: { title: t("team") },
+        header: ({ column }) => <DataTableSortHeader column={column} title={t("team")} variant="header-cycle" />,
+        size: 160,
+        enableSorting: true,
+        sortingFn: "alphanumeric",
+        cell: ({ row }) => {
+          const teamId = row.original.model_info?.team_id;
+          if (!teamId) {
+            return <span className="text-sm text-muted-foreground">-</span>;
+          }
+          const teamAlias = teams?.find((team) => team.team_id === teamId)?.team_alias || teamId;
+          return (
+            <span className="block max-w-40 truncate text-sm" title={teamAlias}>
+              {teamAlias}
+            </span>
+          );
+        },
+      },
+      {
+        id: "health_status",
+        accessorKey: "health_status",
+        meta: { title: t("status"), skeleton: "badge" },
+        header: ({ column }) => <DataTableSortHeader column={column} title={t("status")} variant="header-cycle" />,
+        size: 170,
+        enableSorting: true,
+        sortingFn: (rowA, rowB) => {
+          const statusA = (rowA.getValue("health_status") as string) || "unknown";
+          const statusB = (rowB.getValue("health_status") as string) || "unknown";
+          const orderA = HEALTH_STATUS_ORDER[statusA] ?? 4;
+          const orderB = HEALTH_STATUS_ORDER[statusB] ?? 4;
+          return orderA - orderB;
+        },
+        cell: ({ row }) => {
+          const model = row.original;
 
-      if (!healthStatus?.error) {
-        return <span className="text-sm text-muted-foreground">No errors</span>;
-      }
+          if (model.health_loading) {
+            return (
+              <div className="flex items-center space-x-2">
+                <DotPulse className="size-2 bg-indigo-500" />
+                <span className="text-sm text-muted-foreground">{t("checking")}</span>
+              </div>
+            );
+          }
 
-      const cleanedError = healthStatus.error;
-      const fullError = healthStatus.fullError || healthStatus.error;
-      const displayName = getDisplayModelName(model) || model.model_name;
+          const modelId = model.model_info?.id ?? "";
+          const displayName = getDisplayModelName(model) || model.model_name;
+          const successResponse = modelHealthStatuses[modelId]?.successResponse;
+          const hasSuccessResponse = model.health_status === "healthy" && successResponse !== undefined;
 
-      return (
-        <div className="flex items-center space-x-2">
-          <span className="block max-w-50 truncate text-sm text-destructive" title={cleanedError}>
-            {cleanedError}
+          return (
+            <div className="flex items-center space-x-2">
+              <HealthStatusBadge status={model.health_status} />
+              {hasSuccessResponse && (
+                <DetailButton
+                  label={t("response")}
+                  testId="view-health-success-btn"
+                  className="text-success hover:bg-success/10 "
+                  onClick={() => onShowSuccess(displayName, successResponse)}
+                />
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: "health_error",
+        accessorKey: "health_error",
+        meta: { title: t("error") },
+        header: t("error"),
+        size: 240,
+        enableSorting: false,
+        cell: ({ row }) => {
+          const model = row.original;
+          const modelId = model.model_info?.id ?? "";
+          const healthStatus = modelHealthStatuses[modelId];
+
+          if (!healthStatus?.error) {
+            return <span className="text-sm text-muted-foreground">{t("noErrors")}</span>;
+          }
+
+          const cleanedError = healthStatus.error;
+          const fullError = healthStatus.fullError || healthStatus.error;
+          const displayName = getDisplayModelName(model) || model.model_name;
+
+          return (
+            <div className="flex items-center space-x-2">
+              <span className="block max-w-50 truncate text-sm text-destructive" title={cleanedError}>
+                {cleanedError}
+              </span>
+              {fullError !== cleanedError && (
+                <DetailButton
+                  label={t("fullError")}
+                  testId="view-health-error-btn"
+                  className="text-destructive hover:bg-destructive/10 "
+                  onClick={() => onShowError(displayName, cleanedError, fullError)}
+                />
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: "last_check",
+        accessorKey: "last_check",
+        meta: { title: t("lastCheck") },
+        header: ({ column }) => <DataTableSortHeader column={column} title={t("lastCheck")} variant="header-cycle" />,
+        size: 170,
+        enableSorting: true,
+        sortingFn: (rowA, rowB) => {
+          const rawA = (rowA.getValue("last_check") as string) || NEVER_CHECKED;
+          const rawB = (rowB.getValue("last_check") as string) || NEVER_CHECKED;
+          const sentinel = compareSentinels(rawA, rawB, [NEVER_CHECKED], [CHECK_IN_PROGRESS]);
+          return sentinel ?? compareDatesDesc(rawA, rawB);
+        },
+        cell: ({ row }) => (
+          <span className="text-sm text-muted-foreground">
+            {row.original.health_loading
+              ? t("inProgress")
+              : row.original.last_check === NEVER_CHECKED
+                ? t("neverChecked")
+                : row.original.last_check === NONE
+                  ? t("none")
+                  : row.original.last_check}
           </span>
-          {fullError !== cleanedError && (
-            <DetailButton
-              label="View full error details"
-              testId="view-health-error-btn"
-              className="text-destructive hover:bg-destructive/10 "
-              onClick={() => onShowError(displayName, cleanedError, fullError)}
-            />
-          )}
-        </div>
-      );
-    },
-  },
-  {
-    id: "last_check",
-    accessorKey: "last_check",
-    meta: { title: "Last Check" },
-    header: ({ column }) => <DataTableSortHeader column={column} title="Last Check" variant="header-cycle" />,
-    size: 170,
-    enableSorting: true,
-    sortingFn: (rowA, rowB) => {
-      const rawA = (rowA.getValue("last_check") as string) || NEVER_CHECKED;
-      const rawB = (rowB.getValue("last_check") as string) || NEVER_CHECKED;
-      const sentinel = compareSentinels(rawA, rawB, [NEVER_CHECKED], [CHECK_IN_PROGRESS]);
-      return sentinel ?? compareDatesDesc(rawA, rawB);
-    },
-    cell: ({ row }) => (
-      <span className="text-sm text-muted-foreground">
-        {row.original.health_loading ? CHECK_IN_PROGRESS : row.original.last_check}
-      </span>
-    ),
-  },
-  {
-    id: "last_success",
-    accessorKey: "last_success",
-    meta: { title: "Last Success" },
-    header: ({ column }) => <DataTableSortHeader column={column} title="Last Success" variant="header-cycle" />,
-    size: 170,
-    enableSorting: true,
-    sortingFn: (rowA, rowB) => {
-      const rawA = (rowA.getValue("last_success") as string) || NEVER_SUCCEEDED;
-      const rawB = (rowB.getValue("last_success") as string) || NEVER_SUCCEEDED;
-      const sentinel = compareSentinels(rawA, rawB, [NEVER_SUCCEEDED, NONE], []);
-      return sentinel ?? compareDatesDesc(rawA, rawB);
-    },
-    cell: ({ row }) => {
-      const modelId = row.original.model_info?.id ?? "";
-      const lastSuccess = modelHealthStatuses[modelId]?.lastSuccess || NONE;
-      return <span className="text-sm text-muted-foreground">{lastSuccess}</span>;
-    },
-  },
-  {
-    id: "actions",
-    meta: { title: "Actions", className: "text-right", headerClassName: "text-right" },
-    header: () => <span className="sr-only">Actions</span>,
-    size: 80,
-    enableSorting: false,
-    enableHiding: false,
-    cell: ({ row }) => (
-      <div className="flex justify-end">
-        <RunHealthCheckButton model={row.original} onRunHealthCheck={onRunHealthCheck} />
-      </div>
-    ),
-  },
-];
+        ),
+      },
+      {
+        id: "last_success",
+        accessorKey: "last_success",
+        meta: { title: t("lastSuccess") },
+        header: ({ column }) => <DataTableSortHeader column={column} title={t("lastSuccess")} variant="header-cycle" />,
+        size: 170,
+        enableSorting: true,
+        sortingFn: (rowA, rowB) => {
+          const rawA = (rowA.getValue("last_success") as string) || NEVER_SUCCEEDED;
+          const rawB = (rowB.getValue("last_success") as string) || NEVER_SUCCEEDED;
+          const sentinel = compareSentinels(rawA, rawB, [NEVER_SUCCEEDED, NONE], []);
+          return sentinel ?? compareDatesDesc(rawA, rawB);
+        },
+        cell: ({ row }) => {
+          const modelId = row.original.model_info?.id ?? "";
+          const lastSuccess = modelHealthStatuses[modelId]?.lastSuccess || NONE;
+          return (
+            <span className="text-sm text-muted-foreground">
+              {lastSuccess === NEVER_SUCCEEDED ? t("neverSucceeded") : lastSuccess === NONE ? t("none") : lastSuccess}
+            </span>
+          );
+        },
+      },
+      {
+        id: "actions",
+        meta: { title: t("actions"), className: "text-right", headerClassName: "text-right" },
+        header: () => <span className="sr-only">{t("actions")}</span>,
+        size: 80,
+        enableSorting: false,
+        enableHiding: false,
+        cell: ({ row }) => (
+          <div className="flex justify-end">
+            <RunHealthCheckButton model={row.original} onRunHealthCheck={onRunHealthCheck} />
+          </div>
+        ),
+      },
+    ],
+    [modelHealthStatuses, getDisplayModelName, onRunHealthCheck, onShowError, onShowSuccess, onSelectModel, teams, t],
+  );
+};

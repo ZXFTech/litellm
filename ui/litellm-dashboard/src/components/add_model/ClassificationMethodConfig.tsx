@@ -1,3 +1,5 @@
+import { useMessages } from "@/i18n/locale";
+import { autoRouterCopy } from "./autoRouterCopy";
 import ClassifierPrimarySettings from "./ClassifierPrimarySettings";
 import { AutoRouterAllowanceNote } from "./AutoRouterAvailability";
 import { transitionClassifierType } from "./classifier_type_transition";
@@ -51,15 +53,6 @@ import {
   effectiveClassifierType,
 } from "./ComplexityRouterConfig";
 
-const DEFAULT_SCORING_EXPLANATION =
-  "The router scores each request across 7 built-in dimensions: token count, code presence, reasoning markers, technical " +
-  "terms, simple indicators, multi-step patterns, and question complexity, plus any custom dimensions you add. " +
-  "The weighted score determines the tier:";
-
-const HEURISTIC_V2_EXPLANATION =
-  "The router estimates success probability for all four tiers with its calibrated model, then selects " +
-  "the first tier that meets the success threshold.";
-
 const CLASSIFIER_TIMEOUT_ID = "classifier-timeout-ms";
 const CLASSIFIER_CONTEXT_WINDOW_SIZE_ID = "classifier-context-window-size";
 const CLASSIFIER_CONTEXT_BUDGET_CHARS_ID = "classifier-context-budget-chars";
@@ -93,6 +86,7 @@ const boundaryRanges = (
 };
 
 const HowClassificationWorks: React.FC<{ value: ComplexityRouterConfigValue }> = ({ value }) => {
+  const t = useMessages(autoRouterCopy);
   // The shipped boundaries come from the proxy, so this card cannot state ranges the router stopped using.
   const { data: scorerDefaults, isError } = useComplexityScorerDefaults();
   const scorerRuns = heuristicScoringRole(value) !== "never";
@@ -108,38 +102,34 @@ const HowClassificationWorks: React.FC<{ value: ComplexityRouterConfigValue }> =
   return (
     <Card className="bg-muted mt-4">
       <CardContent>
-        <strong className="block mb-2 font-semibold">How Classification Works</strong>
+        <strong className="block mb-2 font-semibold">{t("howClassificationWorks")}</strong>
         <span className="text-[13px] text-muted-foreground">
-          {usesHeuristicV2(value) ? HEURISTIC_V2_EXPLANATION : DEFAULT_SCORING_EXPLANATION}
+          {t(usesHeuristicV2(value) ? "explainHeuristicV2" : "explainHeuristic")}
           {usesHeuristicV2(value) &&
-            (isHeuristicChain(value.classifier_type)
-              ? " If no tier qualifies, or the local-check policy requires a judge, the judge chooses the tier."
-              : " If none qualify, it selects Reasoning. It runs locally with no classifier API call.")}
+            (isHeuristicChain(value.classifier_type) ? t("judgeChoosesTier") : t("reasoningTierFallback"))}
         </span>
         {scorerRuns && ranges && (
           <ul className="mt-2 pl-5 text-[13px] text-muted-foreground">
             <li>
-              <strong>{effectiveTierLabel("SIMPLE", value.tier_labels)}</strong>: Score &lt; {ranges.simpleMedium}
+              <strong>{effectiveTierLabel("SIMPLE", value.tier_labels)}</strong>: {t("score")} &lt;{" "}
+              {ranges.simpleMedium}
             </li>
             <li>
-              <strong>{effectiveTierLabel("MEDIUM", value.tier_labels)}</strong>: Score {ranges.simpleMedium} -{" "}
+              <strong>{effectiveTierLabel("MEDIUM", value.tier_labels)}</strong>: {t("score")} {ranges.simpleMedium} -{" "}
               {ranges.mediumComplex}
             </li>
             <li>
-              <strong>{effectiveTierLabel("COMPLEX", value.tier_labels)}</strong>: Score {ranges.mediumComplex} -{" "}
+              <strong>{effectiveTierLabel("COMPLEX", value.tier_labels)}</strong>: {t("score")} {ranges.mediumComplex} -{" "}
               {ranges.complexReasoning}
             </li>
             <li>
-              <strong>{effectiveTierLabel("REASONING", value.tier_labels)}</strong>: Score &gt;{" "}
-              {ranges.complexReasoning} (or 2+ reasoning markers with a score of at least{" "}
-              {ranges.reasoningOverrideFloor})
+              <strong>{effectiveTierLabel("REASONING", value.tier_labels)}</strong>: {t("score")} &gt;{" "}
+              {ranges.complexReasoning} {t("reasoningMarkerRange", { floor: ranges.reasoningOverrideFloor })}
             </li>
           </ul>
         )}
         {scorerDefaultsUnavailable && (
-          <span className="text-[13px] block mt-2 text-muted-foreground">
-            The tier score ranges could not be loaded from the proxy.
-          </span>
+          <span className="text-[13px] block mt-2 text-muted-foreground">{t("scoreRangesError")}</span>
         )}
       </CardContent>
     </Card>
@@ -165,19 +155,20 @@ export const InactiveHeuristicV2Threshold: React.FC<Pick<ClassificationMethodCon
   value,
   onChange,
 }) => {
+  const t = useMessages(autoRouterCopy);
   const threshold = value.heuristic_v2_success_threshold;
   if (usesHeuristicV2(value) || threshold === undefined) return null;
   const error = getHeuristicV2SuccessThresholdError(threshold);
   if (effectiveClassifierType(value) === "llm" && !error) return null;
   return (
-    <section aria-label="Inactive Heuristic v2 threshold" className="mb-4 space-y-2 rounded-md border p-3">
+    <section aria-label={t("inactiveThreshold")} className="mb-4 space-y-2 rounded-md border p-3">
       <p className="text-sm font-medium">
-        Heuristic v2 success threshold (inactive):{" "}
-        <output aria-label="Retained Heuristic v2 threshold">
-          {Number.isFinite(threshold) ? threshold : "Invalid value"}
+        {t("inactiveThresholdLabel")}{" "}
+        <output aria-label={t("retainedThreshold")}>
+          {Number.isFinite(threshold) ? threshold : t("invalidValue")}
         </output>
       </p>
-      <p className="text-sm text-muted-foreground">Only used when Heuristic v2 is selected</p>
+      <p className="text-sm text-muted-foreground">{t("onlyHeuristicV2")}</p>
       {error && (
         <p className="text-sm text-destructive" role="alert">
           {error}
@@ -189,7 +180,7 @@ export const InactiveHeuristicV2Threshold: React.FC<Pick<ClassificationMethodCon
         size="sm"
         onClick={() => onChange({ ...value, heuristic_v2_success_threshold: undefined })}
       >
-        Clear Heuristic v2 threshold
+        {t("clearThreshold")}
       </Button>
     </section>
   );
@@ -208,6 +199,7 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
   jevSection,
   section,
 }) => {
+  const t = useMessages(autoRouterCopy);
   const [draft, setDraft] = React.useState<{ id: string; raw: string } | null>(null);
   const hasDefaultModel = Boolean(defaultModel);
   const classifierType = effectiveClassifierType(value);
@@ -380,12 +372,12 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
       )}
       {showLocalChecks && (
         <div className="space-y-2">
-          <Label htmlFor="auto-router-local-checks">Local checks before the judge</Label>
+          <Label htmlFor="auto-router-local-checks">{t("localChecks")}</Label>
           <Select
             items={[
-              { value: "llm", label: "Always use the judge" },
-              { value: "heuristic_first", label: "Heuristic first" },
-              { value: "hybrid", label: "Hybrid" },
+              { value: "llm", label: t("alwaysJudge") },
+              { value: "heuristic_first", label: t("heuristicFirst") },
+              { value: "hybrid", label: t("hybrid") },
             ]}
             value={classifierType}
             onValueChange={(next) => {
@@ -396,12 +388,12 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="llm">Always use the judge</SelectItem>
+              <SelectItem value="llm">{t("alwaysJudge")}</SelectItem>
               <SelectItem value="heuristic_first" disabled={Boolean(value.custom_tier_set)}>
-                Heuristic first
+                {t("heuristicFirst")}
               </SelectItem>
               <SelectItem value="hybrid" disabled={Boolean(value.custom_tier_set)}>
-                Hybrid
+                {t("hybrid")}
               </SelectItem>
             </SelectContent>
           </Select>
@@ -410,26 +402,22 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
 
       {showSelection && isHeuristicChain(classifierType) && (
         <div className="mt-4 space-y-2">
-          <Label htmlFor="auto-router-local-heuristic">Heuristic before the judge</Label>
+          <Label htmlFor="auto-router-local-heuristic">{t("localHeuristic")}</Label>
           <ClassifierMenu
             id="auto-router-local-heuristic"
-            label="Heuristic before the judge"
-            selectedLabel={value.local_heuristic === "heuristic_v2" ? "Heuristic v2" : "Heuristic v1 (rule-based)"}
+            label={t("localHeuristic")}
+            selectedLabel={value.local_heuristic === "heuristic_v2" ? t("heuristicV2") : t("heuristicV1")}
             feature={value.local_heuristic === "heuristic_v2" ? "heuristic_v2" : undefined}
             value={value.local_heuristic ?? "heuristic"}
             onValueChange={(next) => {
               if (next === "heuristic" || next === "heuristic_v2") onChange({ ...value, local_heuristic: next });
             }}
           >
-            <ClassifierOption
-              value="heuristic"
-              label="Heuristic v1 (rule-based)"
-              description="Score requests using configurable weights and keywords"
-            />
+            <ClassifierOption value="heuristic" label={t("heuristicV1")} description={t("weightsKeywords")} />
             <ClassifierOption
               value="heuristic_v2"
-              label="Heuristic v2"
-              description="Choose a tier using calibrated success probabilities"
+              label={t("heuristicV2")}
+              description={t("successProbability")}
               feature="heuristic_v2"
             />
           </ClassifierMenu>
@@ -443,13 +431,13 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
       {showHeuristic && heuristic === "heuristic_v2" && (
         <div className="mt-4 space-y-2">
           <Label htmlFor={HEURISTIC_V2_SUCCESS_THRESHOLD_ID} className="block font-semibold">
-            Success threshold
+            {t("threshold")}
           </Label>
           <Input
             id={HEURISTIC_V2_SUCCESS_THRESHOLD_ID}
             type="text"
             inputMode="decimal"
-            placeholder="Artifact default"
+            placeholder={t("artifactDefault")}
             value={successThresholdDraft ?? value.heuristic_v2_success_threshold?.toString() ?? ""}
             onChange={(event) => handleSuccessThresholdChange(event.target.value)}
             onBlur={() => {
@@ -459,8 +447,7 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
             aria-describedby={`${HEURISTIC_V2_SUCCESS_THRESHOLD_ID}-help${successThresholdError ? ` ${HEURISTIC_V2_SUCCESS_THRESHOLD_ID}-error` : ""}`}
           />
           <p id={`${HEURISTIC_V2_SUCCESS_THRESHOLD_ID}-help`} className="text-sm text-muted-foreground">
-            Minimum predicted success probability, from 0 to 1. Higher values favor more capable tiers. Leave blank to
-            use the artifact default
+            {t("thresholdHelp")}
           </p>
           {successThresholdError && (
             <p id={`${HEURISTIC_V2_SUCCESS_THRESHOLD_ID}-error`} className="text-sm text-destructive" role="alert">
@@ -473,7 +460,7 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
       {showSelection && classifierType === "heuristic_first" && (
         <div className="mt-4 space-y-2">
           <Label htmlFor="auto-router-local-max-tier" className="block font-semibold">
-            Decide locally up to
+            {t("maximumLocalTier")}
           </Label>
           <Select
             value={value.heuristic_first_max_tier}
@@ -491,9 +478,7 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
             </SelectContent>
           </Select>
           <p className="text-sm text-muted-foreground">
-            {usesHeuristicV2(value)
-              ? "A tier that meets the success threshold and is at or below this limit routes locally. Higher tiers, or requests where no tier qualifies, go to the judge"
-              : "A request the scorer places at or below this tier routes locally. Higher tiers, or requests with no heuristic signal, go to the judge"}
+            {usesHeuristicV2(value) ? t("localTierHelp") : t("localScoringTierHelp")}
           </p>
         </div>
       )}
@@ -501,7 +486,7 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
       {showSelection && classifierType === "hybrid" && (
         <div className="mt-4 space-y-2">
           <Label htmlFor={HYBRID_BOUNDARY_MARGIN_ID} className="block font-semibold">
-            {usesHeuristicV2(value) ? "Success threshold margin" : "Boundary margin"}
+            {usesHeuristicV2(value) ? t("thresholdMargin") : t("boundaryMargin")}
           </Label>
           <Input
             id={HYBRID_BOUNDARY_MARGIN_ID}
@@ -517,9 +502,7 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
             className="w-full"
           />
           <p className="text-sm text-muted-foreground">
-            {usesHeuristicV2(value)
-              ? "Use the judge when the selected tier or a lower tier has a success probability within this margin of the success threshold, or no tier meets the threshold"
-              : "A score further than this from every tier boundary routes on the scorer's own tier. A score closer than this, or a request with no heuristic signal, goes to the judge"}
+            {usesHeuristicV2(value) ? t("thresholdMarginHelp") : t("boundaryMarginHelp")}
           </p>
         </div>
       )}
@@ -537,7 +520,7 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
           />
           <div>
             <Label htmlFor={CLASSIFIER_TIMEOUT_ID} className="block mb-1 font-semibold">
-              Timeout (ms)
+              {t("timeout")}
             </Label>
             <Input
               id={CLASSIFIER_TIMEOUT_ID}
@@ -559,9 +542,7 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
               onBlur={() => setDraft(null)}
               className="w-full"
             />
-            <span className="text-xs text-muted-foreground">
-              How long the classifier call has before it fails and the fallback below takes over.
-            </span>
+            <span className="text-xs text-muted-foreground">{t("timeoutHelp")}</span>
           </div>
           <ClassifierCircuitBreakerConfig
             value={value.classifier_llm_config ?? { model: "", timeout_ms: DEFAULT_CLASSIFIER_TIMEOUT_MS }}
@@ -573,15 +554,12 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
           />
           <div>
             <div className="flex items-center gap-2 mb-1">
-              <strong className="font-semibold">Classifier Prompt</strong>
-              <SimpleTooltip content="Every rubric uses the same four tiers. They differ in the worked examples that show the classifier where the boundary between tiers sits, and the Business rubric also rewrites the tier definitions for business traffic. Pick the rubric, and write your own opening instructions and calibration examples, inside the prompt editor.">
+              <strong className="font-semibold">{t("classifierPrompt")}</strong>
+              <SimpleTooltip content={t("classifierPromptHelp")}>
                 <Info className="size-4 text-muted-foreground" />
               </SimpleTooltip>
             </div>
-            <AutoRouterAllowanceNote
-              feature="tier_or_classifier_prompt"
-              label="Custom instructions and examples share the custom-tier allowance"
-            />
+            <AutoRouterAllowanceNote feature="tier_or_classifier_prompt" label={t("allowanceHelp")} />
             {!value.custom_tier_set && usesCustomPrompt ? (
               <ClassifierPromptEditor
                 systemPrompt={value.classifier_llm_config?.system_prompt}
@@ -613,7 +591,7 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
       )}
       {showClassifier && usesClassifierContext(classifierType) && (
         <div className="mt-4 space-y-3">
-          <RestrictedSection heading="If the classifier fails" by={restrictedBy(value, "classifierFallback")}>
+          <RestrictedSection heading={t("ifClassifierFails")} by={restrictedBy(value, "classifierFallback")}>
             <RadioGroup
               value={value.classifier_fallback ?? DEFAULT_CLASSIFIER_FALLBACK}
               onValueChange={(fallback: unknown) => handleClassifierFallbackChange(fallback as ClassifierFallback)}
@@ -622,36 +600,29 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
                 <Label className="items-start font-normal leading-normal">
                   <RadioGroupItem value="heuristic" className="mt-0.5" />
                   <span>
-                    <span>Score with the heuristic</span>{" "}
-                    <span className="text-muted-foreground">— right when the classifier grades complexity too</span>
+                    <span>{t("scoreHeuristically")}</span>{" "}
+                    <span className="text-muted-foreground">{t("whenClassifierGradesComplexity")}</span>
                   </span>
                 </Label>
                 <Label className="items-start font-normal leading-normal has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50">
                   <RadioGroupItem value="default_model" disabled={!hasDefaultModel} className="mt-0.5" />
-                  <SimpleTooltip
-                    content={
-                      hasDefaultModel
-                        ? "Change it from the Default Model select."
-                        : "Set a default model on this router to use this option"
-                    }
-                  >
+                  <SimpleTooltip content={hasDefaultModel ? t("changeDefaultModel") : t("setDefaultModel")}>
                     <span>
-                      <span>Route to the default model{defaultModel ? ` (${defaultModel})` : ""}</span>{" "}
-                      <span className="text-muted-foreground">
-                        — right when your prompt grades something other than complexity
-                      </span>
+                      <span>
+                        {t("routeToDefaultModel")}
+                        {defaultModel ? ` (${defaultModel})` : ""}
+                      </span>{" "}
+                      <span className="text-muted-foreground">{t("whenClassifierGradesOther")}</span>
                     </span>
                   </SimpleTooltip>
                 </Label>
               </div>
             </RadioGroup>
-            <span className="block text-xs text-muted-foreground">
-              Applies when the classifier call errors, times out, or returns an unparseable response.
-            </span>
+            <span className="block text-xs text-muted-foreground">{t("failureHelp")}</span>
           </RestrictedSection>
           <div>
             <Label htmlFor={CLASSIFIER_CONTEXT_WINDOW_SIZE_ID} className="block mb-1 font-semibold">
-              Context Window Size
+              {t("contextWindow")}
             </Label>
             <Input
               id={CLASSIFIER_CONTEXT_WINDOW_SIZE_ID}
@@ -673,15 +644,11 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
               onBlur={() => setDraft(null)}
               className="w-full"
             />
-            <span className="text-xs text-muted-foreground">
-              Number of prior user turns sent to the classifier provider, excluding tool output and harness reminders.
-              LLM and decision model classifiers default to 3 turns. Set to 0 to omit conversation history. The current
-              message and selected system text are still sent.
-            </span>
+            <span className="text-xs text-muted-foreground">{t("contextWindowHelp")}</span>
           </div>
           <div>
             <Label htmlFor={CLASSIFIER_CONTEXT_BUDGET_CHARS_ID} className="block mb-1 font-semibold">
-              Context Character Budget
+              {t("contextBudget")}
             </Label>
             <Input
               id={CLASSIFIER_CONTEXT_BUDGET_CHARS_ID}
@@ -703,15 +670,10 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
               onBlur={() => setDraft(null)}
               className="w-full"
             />
-            <span className="text-xs text-muted-foreground">
-              Total characters of prior conversation sent to the classifier. Turns are taken newest first and quoted
-              whole while they fit, so a short conversation is never cut.
-            </span>
+            <span className="text-xs text-muted-foreground">{t("contextBudgetHelp")}</span>
             {contextBudgetQuotesNothing && (
               <span className="block text-xs text-destructive">
-                Under {MIN_QUOTED_CONTEXT_TURN_CHARS} characters there is no room to quote a turn that does not already
-                fit, so a long conversation reaches the classifier with no context at all. Set Context Window Size to 0
-                to turn context off deliberately.
+                {t("minimumContext", { count: MIN_QUOTED_CONTEXT_TURN_CHARS })}
               </span>
             )}
           </div>
@@ -721,19 +683,14 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
                 checked={value.classifier_context_include_assistant_turns ?? false}
                 onCheckedChange={handleClassifierContextIncludeAssistantTurnsChange}
                 size="sm"
-                aria-label="Include Assistant Turns"
+                aria-label={t("includeAssistant")}
               />
-              <strong className="font-semibold">Include Assistant Turns</strong>
-              <SimpleTooltip content="Off by default. Enabling it changes tier decisions, and therefore spend, for an existing router, and sends assistant text to the classifier model, which may be a different provider than the routed model.">
+              <strong className="font-semibold">{t("includeAssistant")}</strong>
+              <SimpleTooltip content={t("includeAssistantEffect")}>
                 <Info className="size-4 text-muted-foreground" />
               </SimpleTooltip>
             </div>
-            <span className="text-xs text-muted-foreground">
-              Let the classifier read the assistant&apos;s replies, so difficulty the model stated rather than the user
-              stays visible: a plan the assistant calls complex, approved with &quot;yes&quot;, is classified on the
-              work being approved. Context Window Size then counts the last N turns across both roles rather than the
-              last N user turns.
-            </span>
+            <span className="text-xs text-muted-foreground">{t("includeAssistantHelp")}</span>
           </div>
         </div>
       )}
@@ -741,15 +698,12 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
       {showHeuristic && heuristic === "heuristic" && (
         <div className="mt-4">
           <div className="flex items-center gap-2 mb-1">
-            <strong className="font-semibold">Custom Technical Keywords</strong>
-            <SimpleTooltip content="Domain-specific terms appended to the built-in technical keyword list. Prompts containing these terms score higher on the technical dimension and route to more capable models.">
+            <strong className="font-semibold">{t("technicalKeywords")}</strong>
+            <SimpleTooltip content={t("technicalKeywordsHelp")}>
               <Info className="size-4 text-muted-foreground" />
             </SimpleTooltip>
           </div>
-          <span className="block mb-2 text-xs text-muted-foreground">
-            Optional: Add terms to the built-in list to improve classification accuracy on the technical dimension.
-            (e.g., udp, kafka, terraform).
-          </span>
+          <span className="block mb-2 text-xs text-muted-foreground">{t("technicalKeywordsExamples")}</span>
           <MultiSelect
             options={(customTechnicalKeywords ?? []).map((keyword) => ({ label: keyword, value: keyword }))}
             value={customTechnicalKeywords ?? []}
@@ -760,8 +714,8 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
                 ),
               )
             }
-            placeholder="Type a keyword and press Enter"
-            emptyText="Type to add a keyword"
+            placeholder={t("typeKeyword")}
+            emptyText={t("addKeyword")}
             allowCustomValues
             className="w-full"
           />
@@ -771,11 +725,11 @@ const ClassificationMethodConfig: React.FC<ClassificationMethodConfigProps> = ({
       {showHeuristic && heuristic === "heuristic" && (
         <>
           {heuristicScoringRole(value) === "decides" && (
-            <AutoRouterAllowanceNote feature="heuristic_tuning" label="Custom scoring rules" />
+            <AutoRouterAllowanceNote feature="heuristic_tuning" label={t("customScoring")} />
           )}
           <HeuristicScoringConfig value={value} onChange={onChange} />
           <section className="mt-4 space-y-3">
-            <h4 className="font-semibold">Heuristic Keyword Overrides</h4>
+            <h4 className="font-semibold">{t("keywordOverrides")}</h4>
             <HeuristicKeywordOverrides value={value} onChange={onChange} />
           </section>
         </>

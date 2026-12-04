@@ -1,18 +1,21 @@
 import React from "react";
+import { useMessages } from "@/i18n/locale";
 
+import { autoRouterCopy } from "./autoRouterCopy";
 import { type ComplexityRouterConfigValue, usesLlmClassifier } from "./ComplexityRouterConfig";
 import { restrictedBy } from "./TierRestrictions";
 
-const TierConfigIntro: React.FC<{ value: ComplexityRouterConfigValue }> = ({ value }) => (
-  <div className="mb-4 space-y-2 text-sm text-muted-foreground">
-    <p>Choose one or more models for each tier. Requests use the models in their assigned tier</p>
-    <p className="text-xs">
-      {restrictedBy(value, "displayNames")?.reason ?? "Display names appear in the dashboard and spend logs"}
-      {!value.custom_tier_set &&
-        usesLlmClassifier(value.classifier_type) &&
-        ". Your judge model also uses these names to classify requests"}
-    </p>
-  </div>
-);
+const TierConfigIntro: React.FC<{ value: ComplexityRouterConfigValue }> = ({ value }) => {
+  const t = useMessages(autoRouterCopy);
+  return (
+    <div className="mb-4 space-y-2 text-sm text-muted-foreground">
+      <p>{t("tierIntro")}</p>
+      <p className="text-xs">
+        {restrictedBy(value, "displayNames")?.reason ?? t("tierDisplayNames")}
+        {!value.custom_tier_set && usesLlmClassifier(value.classifier_type) && t("tierJudgeNames")}
+      </p>
+    </div>
+  );
+};
 
 export default TierConfigIntro;

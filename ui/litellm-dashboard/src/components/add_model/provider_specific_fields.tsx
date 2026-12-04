@@ -1,3 +1,6 @@
+import { useAppLocale, useMessages } from "@/i18n/locale";
+import { addModelMessages } from "./messages";
+import { chineseProviderFields } from "./providerFieldMessages";
 import { useProviderFields } from "@/app/(dashboard)/hooks/providers/useProviderFields";
 import { PasswordInput } from "@/components/shared/PasswordInput";
 import { Input } from "@/components/ui/input";
@@ -97,6 +100,10 @@ const ProviderSpecificFieldsContent: React.FC<ProviderSpecificFieldsProps> = ({
   onAuthTypeChange,
   fieldValidators,
 }) => {
+  const t = useMessages(addModelMessages);
+  const { locale } = useAppLocale();
+  const localize = (text: string) =>
+    locale === "zh-CN" && Object.hasOwn(chineseProviderFields, text) ? chineseProviderFields[text] : text;
   const selectedProviderEnum = Providers[selectedProvider as keyof typeof Providers] as Providers;
   const form = useFormContext<MountedFormValues>();
   const authTypes = authTypesFor(selectedProvider);
@@ -264,7 +271,7 @@ const ProviderSpecificFieldsContent: React.FC<ProviderSpecificFieldsProps> = ({
           onValueChange={control.onChange}
         >
           <SelectTrigger id={control.id} onBlur={control.onBlur} className="w-full">
-            <SelectValue placeholder={field.placeholder} />
+            <SelectValue placeholder={field.placeholder && localize(field.placeholder)} />
           </SelectTrigger>
           <SelectContent>
             {field.options?.map((option) => (
@@ -282,7 +289,7 @@ const ProviderSpecificFieldsContent: React.FC<ProviderSpecificFieldsProps> = ({
         <>
           <Button type="button" variant="outline" className="w-fit" onClick={() => credentialsFileRef.current?.click()}>
             <UploadIcon />
-            Click to Upload
+            {t("uploadFile")}
           </Button>
           <input
             ref={credentialsFileRef}
@@ -304,7 +311,7 @@ const ProviderSpecificFieldsContent: React.FC<ProviderSpecificFieldsProps> = ({
           value={(control.value as string | undefined) ?? field.defaultValue ?? ""}
           onChange={control.onChange}
           onBlur={control.onBlur}
-          placeholder={field.placeholder}
+          placeholder={field.placeholder && localize(field.placeholder)}
           rows={6}
           className="font-mono text-xs"
         />
@@ -318,7 +325,7 @@ const ProviderSpecificFieldsContent: React.FC<ProviderSpecificFieldsProps> = ({
           value={(control.value as string | undefined) ?? field.defaultValue ?? ""}
           onChange={control.onChange}
           onBlur={control.onBlur}
-          placeholder={field.placeholder}
+          placeholder={field.placeholder && localize(field.placeholder)}
         />
       );
     }
@@ -328,7 +335,7 @@ const ProviderSpecificFieldsContent: React.FC<ProviderSpecificFieldsProps> = ({
         id={control.id}
         value={(control.value as string | undefined) ?? field.defaultValue ?? ""}
         onBlur={control.onBlur}
-        placeholder={field.placeholder}
+        placeholder={field.placeholder && localize(field.placeholder)}
         type="text"
         onChange={(event) => {
           control.onChange(event);
@@ -345,10 +352,10 @@ const ProviderSpecificFieldsContent: React.FC<ProviderSpecificFieldsProps> = ({
       {availableAuthTypes.length > 0 && selectedAuthType && (
         <div className="mb-4 flex flex-col gap-2">
           <label htmlFor={authTypeSelectId} className="text-sm font-medium">
-            {labelWithHint("Auth Type:", "Select how LiteLLM authenticates to this provider.")}
+            {labelWithHint(t("authType"), t("authTypeExplanation"))}
           </label>
           <Select
-            items={availableAuthTypes.map(({ id, label }) => ({ value: id, label }))}
+            items={availableAuthTypes.map(({ id, label }) => ({ value: id, label: localize(label) }))}
             value={selectedAuthType.id}
             onValueChange={(value) => setSelectedAuthTypeId(value ?? "")}
           >
@@ -358,19 +365,19 @@ const ProviderSpecificFieldsContent: React.FC<ProviderSpecificFieldsProps> = ({
             <SelectContent>
               {availableAuthTypes.map((authType) => (
                 <SelectItem key={authType.id} value={authType.id}>
-                  {authType.label}
+                  {localize(authType.label)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <p className="text-sm text-muted-foreground">{selectedAuthType.description}</p>
+          <p className="text-sm text-muted-foreground">{localize(selectedAuthType.description)}</p>
         </div>
       )}
       {credentialOnlySelected ? (
         <>
-          <p className="mb-4 text-sm">This auth type is saved as an LLM credential and attached to this model.</p>
+          <p className="mb-4 text-sm">{t("credentialOnlyAuth")}</p>
           <Button type="button" onClick={() => onCreateCredential?.(selectedAuthType.id)}>
-            Create credential
+            {t("createCredential")}
           </Button>
         </>
       ) : (
@@ -380,21 +387,23 @@ const ProviderSpecificFieldsContent: React.FC<ProviderSpecificFieldsProps> = ({
           </MountedFormField>
         ))
       )}
-      {isLoading && allFields.length === 0 && <p className="text-sm mb-2">Loading provider fields...</p>}
+      {isLoading && allFields.length === 0 && <p className="text-sm mb-2">{t("fieldsLoading")}</p>}
       {loadError && allFields.length === 0 && (
         <p className="text-sm mb-2 text-destructive">
-          {loadError instanceof Error ? loadError.message : "Failed to load provider credential fields"}
+          {loadError instanceof Error ? loadError.message : t("fieldsLoadFailed")}
         </p>
       )}
       {allFields.map((field) => (
         <React.Fragment key={`${selectedProvider}:${field.key}`}>
           <MountedFormField
-            label={field.tooltip ? labelWithHint(field.label, field.tooltip) : field.label}
+            label={
+              field.tooltip ? labelWithHint(localize(field.label), localize(field.tooltip)) : localize(field.label)
+            }
             name={field.key}
             required={field.required}
             rules={{
               validate: {
-                ...(field.required ? { required: requiredRule("Required") } : {}),
+                ...(field.required ? { required: requiredRule(t("required")) } : {}),
                 ...(fieldValidators?.[field.key] ? { provider: fieldValidators[field.key] } : {}),
               },
             }}
@@ -404,23 +413,24 @@ const ProviderSpecificFieldsContent: React.FC<ProviderSpecificFieldsProps> = ({
           </MountedFormField>
 
           {/* Special case for Vertex Credentials help text */}
-          {field.key === "vertex_credentials" && (
-            <p className="text-sm mb-3 mt-1">Give a gcp service account(.json file)</p>
-          )}
+          {field.key === "vertex_credentials" && <p className="text-sm mb-3 mt-1">{t("vertexCredentialsHelp")}</p>}
 
           {/* Special case for Azure Base Model help text */}
           {field.key === "base_model" && (
             <div className="grid grid-cols-24">
               <p className="col-start-11 col-span-10 text-sm mb-2">
-                The actual model your azure deployment uses. Used for accurate cost tracking. Select name from{" "}
-                <a
-                  href="https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary underline-offset-4 hover:underline"
-                >
-                  here
-                </a>
+                {t.rich("azureBaseModelHelp", {
+                  link: (label) => (
+                    <a
+                      href="https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary underline-offset-4 hover:underline"
+                    >
+                      {label}
+                    </a>
+                  ),
+                })}
               </p>
             </div>
           )}

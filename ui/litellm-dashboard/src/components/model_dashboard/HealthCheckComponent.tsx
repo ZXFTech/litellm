@@ -16,6 +16,48 @@ import { Team } from "../key_team_helpers/key_list";
 import { individualModelHealthCheckCall, latestHealthChecksCall } from "../networking";
 import { HealthChecksTable } from "./HealthChecksTable";
 import type { HealthCheckData, HealthStatus } from "./HealthChecksTableColumns";
+import { useMessages } from "@/i18n/locale";
+
+const copy = {
+  en: {
+    title: "Model Health Status",
+    description: "Run health checks on individual models to verify they are working correctly",
+    clear: "Clear Selection",
+    selected: "Run Selected Checks",
+    all: "Run All Checks",
+    errorTitle: "Health Check Error - {model}",
+    errorDetails: "Error Details",
+    errorDescription: "Details returned by the model health check.",
+    error: "Error:",
+    fullError: "Full Error Details:",
+    close: "Close",
+    responseTitle: "Health Check Response - {model}",
+    responseDetails: "Response Details",
+    successDescription: "Response returned by the successful model health check.",
+    status: "Status:",
+    passed: "Health check passed successfully",
+    details: "Response Details:",
+  },
+  "zh-CN": {
+    title: "模型健康状态",
+    description: "对单个模型执行健康检查，确认模型可正常使用。",
+    clear: "清除选择",
+    selected: "检查所选模型",
+    all: "检查所有模型",
+    errorTitle: "健康检查错误：{model}",
+    errorDetails: "错误详情",
+    errorDescription: "以下是模型健康检查返回的错误信息。",
+    error: "错误：",
+    fullError: "完整错误信息：",
+    close: "关闭",
+    responseTitle: "健康检查响应：{model}",
+    responseDetails: "响应详情",
+    successDescription: "以下是模型健康检查成功时返回的响应。",
+    status: "状态：",
+    passed: "健康检查通过",
+    details: "响应详情：",
+  },
+};
 
 interface LatestHealthCheck {
   status?: string;
@@ -167,6 +209,7 @@ const HealthCheckComponent: React.FC<HealthCheckComponentProps> = ({
   onPaginationChange,
   rowCount,
 }) => {
+  const t = useMessages(copy);
   const [modelHealthStatuses, setModelHealthStatuses] = useState<{ [key: string]: HealthStatus }>({});
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [errorModalVisible, setErrorModalVisible] = useState(false);
@@ -501,10 +544,8 @@ const HealthCheckComponent: React.FC<HealthCheckComponentProps> = ({
       <div className="mb-6">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-semibold text-foreground">Model Health Status</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Run health checks on individual models to verify they are working correctly
-            </p>
+            <h2 className="text-lg font-semibold text-foreground">{t("title")}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{t("description")}</p>
           </div>
           <div className="flex items-center gap-3">
             {selectedModelIds.length > 0 && (
@@ -514,7 +555,7 @@ const HealthCheckComponent: React.FC<HealthCheckComponentProps> = ({
                 onClick={() => setRowSelection({})}
                 data-testid="clear-health-selection"
               >
-                Clear Selection
+                {t("clear")}
               </Button>
             )}
             <Button
@@ -524,7 +565,7 @@ const HealthCheckComponent: React.FC<HealthCheckComponentProps> = ({
               disabled={anyCheckRunning}
               data-testid="run-health-checks"
             >
-              {isPartialSelection ? "Run Selected Checks" : "Run All Checks"}
+              {isPartialSelection ? t("selected") : t("all")}
             </Button>
           </div>
         </div>
@@ -556,21 +597,21 @@ const HealthCheckComponent: React.FC<HealthCheckComponentProps> = ({
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>
-              {selectedErrorDetails ? `Health Check Error - ${selectedErrorDetails.modelName}` : "Error Details"}
+              {selectedErrorDetails ? t("errorTitle", { model: selectedErrorDetails.modelName }) : t("errorDetails")}
             </DialogTitle>
-            <DialogDescription>Details returned by the model health check.</DialogDescription>
+            <DialogDescription>{t("errorDescription")}</DialogDescription>
           </DialogHeader>
           {selectedErrorDetails && (
             <div className="space-y-4">
               <div>
-                <span className="font-medium">Error:</span>
+                <span className="font-medium">{t("error")}</span>
                 <div className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 p-3">
                   <span className="text-destructive">{selectedErrorDetails.cleanedError}</span>
                 </div>
               </div>
 
               <div>
-                <span className="font-medium">Full Error Details:</span>
+                <span className="font-medium">{t("fullError")}</span>
                 <div className="mt-2 max-h-96 overflow-y-auto rounded-md border bg-muted/50 p-3">
                   <pre className="whitespace-pre-wrap text-sm text-foreground">{selectedErrorDetails.fullError}</pre>
                 </div>
@@ -579,7 +620,7 @@ const HealthCheckComponent: React.FC<HealthCheckComponentProps> = ({
           )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={closeErrorModal}>
-              Close
+              {t("close")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -595,22 +636,22 @@ const HealthCheckComponent: React.FC<HealthCheckComponentProps> = ({
           <DialogHeader>
             <DialogTitle>
               {selectedSuccessDetails
-                ? `Health Check Response - ${selectedSuccessDetails.modelName}`
-                : "Response Details"}
+                ? t("responseTitle", { model: selectedSuccessDetails.modelName })
+                : t("responseDetails")}
             </DialogTitle>
-            <DialogDescription>Response returned by the successful model health check.</DialogDescription>
+            <DialogDescription>{t("successDescription")}</DialogDescription>
           </DialogHeader>
           {selectedSuccessDetails && (
             <div className="space-y-4">
               <div>
-                <span className="font-medium">Status:</span>
+                <span className="font-medium">{t("status")}</span>
                 <div className="mt-2 rounded-md border border-primary/30 bg-primary/5 p-3">
-                  <span className="text-foreground">Health check passed successfully</span>
+                  <span className="text-foreground">{t("passed")}</span>
                 </div>
               </div>
 
               <div>
-                <span className="font-medium">Response Details:</span>
+                <span className="font-medium">{t("details")}</span>
                 <div className="mt-2 max-h-96 overflow-y-auto rounded-md border bg-muted/50 p-3">
                   <pre className="whitespace-pre-wrap text-sm text-foreground">
                     {JSON.stringify(selectedSuccessDetails.response, null, 2)}
@@ -621,7 +662,7 @@ const HealthCheckComponent: React.FC<HealthCheckComponentProps> = ({
           )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={closeSuccessModal}>
-              Close
+              {t("close")}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -2,6 +2,23 @@ import React from "react";
 
 import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
+import { useMessages } from "@/i18n/locale";
+
+const copy = {
+  en: {
+    title: "Security",
+    hint: "When enabled, requests to this endpoint will require a valid LiteLLM Virtual Key",
+    premium: "Authentication (Premium)",
+    license:
+      "Setting authentication for pass-through endpoints is a LiteLLM Enterprise feature. Get a trial key <link>here</link>.",
+  },
+  "zh-CN": {
+    title: "安全",
+    hint: "开启后，调用此端点需要有效的 LiteLLM 虚拟密钥",
+    premium: "认证（高级功能）",
+    license: "透传端点的认证是 LiteLLM 企业版功能。<link>获取试用密钥</link>。",
+  },
+};
 
 export interface PassThroughSecuritySectionProps {
   premiumUser: boolean;
@@ -14,27 +31,33 @@ const PassThroughSecuritySection: React.FC<PassThroughSecuritySectionProps> = ({
   authEnabled,
   onAuthChange,
 }) => {
+  const t = useMessages(copy);
   return (
     <Card className="block p-6">
-      <h3 className="mb-2 text-lg font-semibold text-foreground">Security</h3>
-      <p className="mb-4 text-sm text-muted-foreground">
-        When enabled, requests to this endpoint will require a valid LiteLLM Virtual Key
-      </p>
+      <h3 className="mb-2 text-lg font-semibold text-foreground">{t("title")}</h3>
+      <p className="mb-4 text-sm text-muted-foreground">{t("hint")}</p>
       {premiumUser ? (
         <Switch checked={authEnabled} onCheckedChange={onAuthChange} />
       ) : (
         <div>
           <div className="mb-3 flex items-center">
             <Switch disabled checked={false} />
-            <span className="ml-2 text-sm text-muted-foreground">Authentication (Premium)</span>
+            <span className="ml-2 text-sm text-muted-foreground">{t("premium")}</span>
           </div>
           <div className="rounded-lg border border-warning/20 bg-warning/10 p-3">
             <p className="text-sm text-warning">
-              Setting authentication for pass-through endpoints is a LiteLLM Enterprise feature. Get a trial key{" "}
-              <a href="https://www.litellm.ai/#pricing" target="_blank" rel="noopener noreferrer" className="underline">
-                here
-              </a>
-              .
+              {t.rich("license", {
+                link: (content) => (
+                  <a
+                    href="https://www.litellm.ai/#pricing"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline"
+                  >
+                    {content}
+                  </a>
+                ),
+              })}
             </p>
           </div>
         </div>

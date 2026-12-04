@@ -282,7 +282,7 @@ describe("AddAutoRouterTab", () => {
     mockFetchAvailableModels.mockResolvedValue(ALL_FAMILY_MODELS);
     renderWithProviders(<Harness />);
     await waitForAutomaticTiers();
-    await userEvent.click(within(tierChips("Simple")).getByRole("button", { name: "" }));
+    await userEvent.click(within(tierChips("Simple")).getByRole("button", { name: "Remove option" }));
     await act(async () => {
       await testQueryClient.refetchQueries({ queryKey: ["availableModels"] });
     });

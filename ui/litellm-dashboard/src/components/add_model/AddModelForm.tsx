@@ -38,7 +38,7 @@ import LiteLLMModelNameField from "./litellm_model_name";
 import ConnectionErrorDisplay from "./model_connection_test";
 import ProviderSpecificFields from "./provider_specific_fields";
 import { authTypesFor } from "./provider_auth_types";
-import { TEST_MODES } from "./add_model_modes";
+import { MODEL_MODE_LABELS, TEST_MODES } from "./add_model_modes";
 import DecisionModelNote from "./DecisionModelNote";
 import { type DecisionCatalog } from "@/lib/decisionModels";
 import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
@@ -49,6 +49,8 @@ import { isProxyAdminRole } from "@/utils/roles";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { loadAvailableProviderModels } from "./availableModels";
+import { useAppLocale, useMessages } from "@/i18n/locale";
+import { addModelMessages } from "./messages";
 
 interface AddModelFormProps {
   form: UseFormReturn<MountedFormValues>; // For the Add Model tab
@@ -91,6 +93,17 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
   hideInlineApiKey = false,
   decisionCatalog,
 }) => {
+  const t = useMessages(addModelMessages);
+  const { locale } = useAppLocale();
+  const teamDropdownCopy = {
+    placeholder: t("searchTeams"),
+    emptyText: t("noTeams"),
+    loadingText: t("loadingTeams"),
+  };
+  const modes =
+    locale === "en"
+      ? TEST_MODES
+      : TEST_MODES.map((mode) => ({ ...mode, label: MODEL_MODE_LABELS[mode.value] ?? mode.label }));
   const [testMode, setTestMode] = useState<string>("chat");
   const [isResultModalVisible, setIsResultModalVisible] = useState<boolean>(false);
   const [isTestingConnection, setIsTestingConnection] = useState<boolean>(false);
@@ -136,7 +149,7 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
       toast.error(extractProxyErrorMessage(error));
       return;
     }
-    toast.success("Credential added successfully");
+    toast.success(t("credentialAdded"));
     setIsCredentialModalOpen(false);
     setIsFederatedCredentialModalOpen(false);
     await queryClient.invalidateQueries({ queryKey: credentialsKeys.all });
@@ -151,7 +164,7 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
   const rejectMissingCredential = (): boolean => {
     const missing = selectedAuthType?.credentialOnly === true && !selectedCredentialName;
     if (missing) {
-      toast.error("Create or select a credential for this auth type");
+      toast.error(t("credentialRequired"));
     }
     return missing;
   };
@@ -201,7 +214,10 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
     (providerInfo) => providerInfo.provider === pickedProvider,
   )?.litellm_provider;
 
-  const credentialSelectOptions: SearchSelectOption[] = useMemo(() => credentialOptions(credentials), [credentials]);
+  const credentialSelectOptions: SearchSelectOption[] = useMemo(
+    () => credentialOptions(credentials).map((option) => (option.value ? option : { ...option, label: t("none") })),
+    [credentials, t],
+  );
 
   const providerForCredential = (name: string | null) => {
     if (!name) return undefined;
@@ -257,7 +273,7 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
   const providerMetadataErrorText = providerMetadataError
     ? providerMetadataError instanceof Error
       ? providerMetadataError.message
-      : "Failed to load providers"
+      : t("providerLoadFailed")
     : null;
 
   const isAdmin = all_admin_roles.includes(userRole);
@@ -272,7 +288,7 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
 
   return (
     <>
-      <h2 className="mb-4 text-2xl font-semibold text-foreground">Add Model</h2>
+      <h2 className="mb-4 text-2xl font-semibold text-foreground">{t("addModel")}</h2>
 
       <Card>
         <CardContent>
@@ -292,14 +308,15 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                   {requiresTeamScope && (
                     <>
                       <MountedFormField
-                        label={labelWithHint("Select Team", "Select the team for which you want to add this model")}
+                        label={labelWithHint(t("selectTeam"), t("teamForModel"))}
                         name="team_id"
                         required
-                        rules={{ validate: { required: requiredRule("Please select a team to continue") } }}
+                        rules={{ validate: { required: requiredRule(t("selectTeamToContinue")) } }}
                         className="mb-4"
                       >
                         {(control) => (
                           <TeamDropdown
+                            {...teamDropdownCopy}
                             value={control.value as string | undefined}
                             onChange={(value) => {
                               control.onChange(value);
@@ -311,10 +328,8 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                       {!teamAdminSelectedTeam && (
                         <Alert variant="info" className="mb-4">
                           <Info />
-                          <AlertTitle>Team Selection Required</AlertTitle>
-                          <AlertDescription>
-                            As a team admin, you need to select your team first before adding models.
-                          </AlertDescription>
+                          <AlertTitle>{t("teamSelectionRequired")}</AlertTitle>
+                          <AlertDescription>{t("teamAdminSelection")}</AlertDescription>
                         </Alert>
                       )}
                     </>
@@ -322,7 +337,7 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                   {(isAdmin || (isTeamAdmin && teamAdminSelectedTeam)) && (
                     <>
                       <MountedFormField
-                        label="Existing Credentials"
+                        label={t("existingCredentials")}
                         name="litellm_credential_name"
                         defaultValue={null}
                         className="mb-4"
@@ -330,7 +345,7 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                         {(control) => (
                           <SearchSelect
                             inputId={control.id}
-                            placeholder="Select or search for existing credentials"
+                            placeholder={t("credentialPlaceholder")}
                             options={credentialSelectOptions}
                             disabled={isProviderMetadataLoading}
                             value={typeof control.value === "string" ? control.value : null}
@@ -339,10 +354,10 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                         )}
                       </MountedFormField>
                       <MountedFormField
-                        label={labelWithHint("Provider", "E.g. OpenAI, Azure OpenAI, Anthropic, Bedrock, etc.")}
+                        label={labelWithHint(t("provider"), t("providerExample"))}
                         name="custom_llm_provider"
                         required
-                        rules={{ validate: { required: requiredRule("Required") } }}
+                        rules={{ validate: { required: requiredRule(t("required")) } }}
                         className="mb-4"
                       >
                         {(control) => (
@@ -351,8 +366,8 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                               <SearchSelect
                                 inputId={control.id}
                                 options={providerOptions}
-                                emptyText={providerMetadataErrorText ?? "No providers found"}
-                                placeholder={isProviderMetadataLoading ? "Loading providers..." : "Select a provider"}
+                                emptyText={providerMetadataErrorText ?? t("noProviders")}
+                                placeholder={isProviderMetadataLoading ? t("loadingProviders") : t("selectProvider")}
                                 value={typeof control.value === "string" ? control.value : null}
                                 onValueChange={handleProviderChange}
                               />
@@ -365,7 +380,7 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                                 disabled={!canQueryModels || availableModels.isFetching}
                                 onClick={() => void availableModels.refetch()}
                               >
-                                {availableModels.isFetching ? "Fetching models…" : "Fetch available models"}
+                                {availableModels.isFetching ? t("fetchingModels") : t("fetchAvailableModels")}
                               </Button>
                             )}
                           </div>
@@ -379,8 +394,8 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                       {availableModels.isSuccess && (
                         <p role="status" className="mb-3 text-sm text-muted-foreground">
                           {availableModels.data.length === 0
-                            ? "The provider returned no models for this credential."
-                            : `${availableModels.data.length} ${availableModels.data.length === 1 ? "model" : "models"} available`}
+                            ? t("noAvailableModels")
+                            : t("availableModelCount", { count: availableModels.data.length })}
                         </p>
                       )}
                       <LiteLLMModelNameField
@@ -395,21 +410,21 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                       <ConditionalPublicModelName discoveredModels={availableModels.data ?? []} />
 
                       {/* Select Mode */}
-                      <MountedFormField label="Mode" name="mode" className="mb-1">
+                      <MountedFormField label={t("mode")} name="mode" className="mb-1">
                         {(control) => (
                           <Select
-                            items={TEST_MODES}
+                            items={modes}
                             value={(control.value as string | undefined) ?? null}
                             onValueChange={(value: string | null) => {
                               control.onChange(value);
                               setTestMode(value ?? "");
                             }}
                           >
-                            <SelectTrigger id={control.id} className="w-full" aria-label="Mode">
+                            <SelectTrigger id={control.id} className="w-full" aria-label={t("mode")}>
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              {TEST_MODES.map((mode) => (
+                              {modes.map((mode) => (
                                 <SelectItem key={mode.value} value={mode.value}>
                                   {mode.label}
                                 </SelectItem>
@@ -422,14 +437,15 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                         <div className="col-span-5" />
                         <div className="col-span-5">
                           <p className="text-sm mb-5 mt-1">
-                            <strong>Optional</strong> - LiteLLM endpoint to use when health checking this model{" "}
+                            <strong>{t("optional")}</strong>
+                            {t("healthCheckMode")}{" "}
                             <a
                               href="https://docs.litellm.ai/docs/proxy/health#health"
                               target="_blank"
                               rel="noreferrer"
                               className="text-primary hover:underline"
                             >
-                              Learn more
+                              {t("learnMore")}
                             </a>
                           </p>
                         </div>
@@ -447,15 +463,13 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                           />
                           {canCreateFederatedCredential && (
                             <div className="mb-4 flex flex-col items-start gap-2">
-                              <span className="text-sm text-muted-foreground">
-                                Workload identity federation is saved as a credential, then attached to this model.
-                              </span>
+                              <span className="text-sm text-muted-foreground">{t("federationExplanation")}</span>
                               <Button
                                 type="button"
                                 variant="outline"
                                 onClick={() => setIsFederatedCredentialModalOpen(true)}
                               >
-                                Use workload identity federation
+                                {t("useFederation")}
                               </Button>
                             </div>
                           )}
@@ -463,26 +477,14 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                       )}
                       <div className="flex items-center my-4">
                         <div className="grow border-t border-border"></div>
-                        <span className="px-4 text-muted-foreground text-sm">Additional Model Info Settings</span>
+                        <span className="px-4 text-muted-foreground text-sm">{t("additionalModelSettings")}</span>
                         <div className="grow border-t border-border"></div>
                       </div>
                       {/* Team-only Model Switch - Only show for proxy admins, not team admins */}
                       {(isAdmin || !isTeamAdmin) && (
                         <Field className="mb-4">
-                          <FieldLabel>
-                            {labelWithHint(
-                              "Team-BYOK Model",
-                              "Only use this model + credential combination for this team. Useful when teams want to onboard their own OpenAI keys.",
-                            )}
-                          </FieldLabel>
-                          <SimpleTooltip
-                            content={
-                              !premiumUser
-                                ? "This is an enterprise-only feature. Upgrade to premium to restrict model+credential combinations to a specific team."
-                                : ""
-                            }
-                            side="top"
-                          >
+                          <FieldLabel>{labelWithHint(t("teamByokModel"), t("teamByokHint"))}</FieldLabel>
+                          <SimpleTooltip content={!premiumUser ? t("teamByokPremium") : ""} side="top">
                             <span className="inline-flex">
                               <Switch
                                 checked={isTeamOnly}
@@ -493,7 +495,7 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                                   }
                                 }}
                                 disabled={!premiumUser}
-                                aria-label="Team-BYOK Model"
+                                aria-label={t("teamByokModel")}
                               />
                             </span>
                           </SimpleTooltip>
@@ -503,21 +505,19 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                       {/* Conditional Team Selection */}
                       {isTeamOnly && !requiresTeamScope && (
                         <MountedFormField
-                          label={labelWithHint(
-                            "Select Team",
-                            "Only keys for this team will be able to call this model.",
-                          )}
+                          label={labelWithHint(t("selectTeam"), t("modelTeamAccess"))}
                           name="team_id"
                           className="mb-4"
                           required={isTeamOnly && !isAdmin}
                           rules={
                             isTeamOnly && !isAdmin
-                              ? { validate: { required: requiredRule("Please select a team.") } }
+                              ? { validate: { required: requiredRule(t("teamRequired")) } }
                               : undefined
                           }
                         >
                           {(control) => (
                             <TeamDropdown
+                              {...teamDropdownCopy}
                               value={control.value as string | undefined}
                               onChange={control.onChange}
                               disabled={!premiumUser}
@@ -528,10 +528,7 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                       {isAdmin && (
                         <>
                           <MountedFormField
-                            label={labelWithHint(
-                              "Model Access Group",
-                              "Use model access groups to give users access to select models, and add new ones to the group over time.",
-                            )}
+                            label={labelWithHint(t("modelAccessGroup"), t("modelAccessGroupHint"))}
                             name="model_access_group"
                             className="mb-4"
                           >
@@ -559,12 +556,12 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                     </>
                   )}
                   <div className="flex justify-between items-center mb-4">
-                    <SimpleTooltip content="Get help on our github">
+                    <SimpleTooltip content={t("githubHelp")}>
                       <a
                         href="https://github.com/BerriAI/litellm/issues"
                         className="text-sm text-primary hover:underline"
                       >
-                        Need Help?
+                        {t("needHelp")}
                       </a>
                     </SimpleTooltip>
                     <div className="space-x-2">
@@ -575,10 +572,10 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                         disabled={isTestingConnection}
                         aria-busy={isTestingConnection}
                       >
-                        Test Connect
+                        {t("testConnection")}
                       </Button>
                       <Button data-testid="add-model-btn" type="submit">
-                        Add Model
+                        {t("addModel")}
                       </Button>
                     </div>
                   </div>
@@ -623,7 +620,7 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
       >
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[700px]">
           <DialogHeader>
-            <DialogTitle>Connection Test Results</DialogTitle>
+            <DialogTitle>{t("connectionResults")}</DialogTitle>
           </DialogHeader>
           {/* Only render the ConnectionErrorDisplay when modal is visible and we have a test ID */}
           {isResultModalVisible && (
@@ -649,7 +646,7 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                 setIsTestingConnection(false);
               }}
             >
-              Close
+              {t("close")}
             </Button>
           </DialogFooter>
         </DialogContent>

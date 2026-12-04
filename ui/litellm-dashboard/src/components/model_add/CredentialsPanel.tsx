@@ -21,8 +21,40 @@ import { toast } from "@/lib/toast";
 import CredentialModal from "./CredentialModal";
 import CredentialsTable from "./CredentialsTable";
 import { buildCredential, type CredentialSubmission } from "./credential_form_helpers";
+import { useMessages } from "@/i18n/locale";
+
+const copy = {
+  en: {
+    updated: "Credential updated successfully",
+    added: "Credential added successfully",
+    deleted: "Credential deleted successfully",
+    deleteError: "Failed to delete credential",
+    description: "Configured credentials for different AI providers. Add and manage your API credentials.",
+    add: "Add Credential",
+    deleteTitle: "Delete Credential?",
+    deleteConfirmation:
+      "Are you sure you want to delete this credential? This action cannot be undone and may break existing integrations.",
+    information: "Credential Information",
+    name: "Credential Name",
+    provider: "Provider",
+  },
+  "zh-CN": {
+    updated: "凭据已更新",
+    added: "凭据已添加",
+    deleted: "凭据已删除",
+    deleteError: "无法删除凭据",
+    description: "添加和管理不同 AI 供应商的 API 凭据。",
+    add: "添加凭据",
+    deleteTitle: "删除凭据？",
+    deleteConfirmation: "确定删除此凭据吗？此操作无法撤销，现有集成可能受到影响。",
+    information: "凭据信息",
+    name: "凭据名称",
+    provider: "供应商",
+  },
+};
 
 export default function CredentialsPanel() {
+  const t = useMessages(copy);
   const { accessToken, userRole } = useAuthorized();
   // Admin Viewer follows the read-parity rule: see credentials, do not modify.
   const canModifyCredentials = isProxyAdminRole(userRole ?? "");
@@ -46,7 +78,7 @@ export default function CredentialsPanel() {
         ...newCredential,
         ...(valuesToDelete.length > 0 ? { credential_values_to_delete: valuesToDelete } : {}),
       });
-      toast.success("Credential updated successfully");
+      toast.success(t("updated"));
       setIsUpdateModalOpen(false);
       await refetchCredentials();
     } catch (error) {
@@ -61,7 +93,7 @@ export default function CredentialsPanel() {
     try {
       const newCredential = buildCredential(submission, submission.credential_values);
       await credentialCreateCall(accessToken, newCredential);
-      toast.success("Credential added successfully");
+      toast.success(t("added"));
       setIsAddModalOpen(false);
       await refetchCredentials();
     } catch (error) {
@@ -76,10 +108,10 @@ export default function CredentialsPanel() {
     setIsCredentialDeleting(true);
     try {
       await credentialDeleteCall(accessToken, credentialToDelete.credential_name);
-      toast.success("Credential deleted successfully");
+      toast.success(t("deleted"));
       await refetchCredentials();
     } catch (error) {
-      toast.error("Failed to delete credential");
+      toast.error(t("deleteError"));
     } finally {
       setCredentialToDelete(null);
       setIsDeleteModalOpen(false);
@@ -105,13 +137,11 @@ export default function CredentialsPanel() {
   return (
     <div className="mx-auto flex w-full flex-auto flex-col gap-4 overflow-y-auto p-2">
       <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground">
-          Configured credentials for different AI providers. Add and manage your API credentials.
-        </p>
+        <p className="text-sm text-muted-foreground">{t("description")}</p>
         {canModifyCredentials && (
           <Button onClick={() => setIsAddModalOpen(true)}>
             <Plus className="size-4" />
-            Add Credential
+            {t("add")}
           </Button>
         )}
       </div>
@@ -146,12 +176,12 @@ export default function CredentialsPanel() {
         isOpen={isDeleteModalOpen}
         onCancel={closeDeleteModal}
         onOk={handleDeleteCredential}
-        title="Delete Credential?"
-        message="Are you sure you want to delete this credential? This action cannot be undone and may break existing integrations."
-        resourceInformationTitle="Credential Information"
+        title={t("deleteTitle")}
+        message={t("deleteConfirmation")}
+        resourceInformationTitle={t("information")}
         resourceInformation={[
-          { label: "Credential Name", value: credentialToDelete?.credential_name },
-          { label: "Provider", value: credentialToDelete?.credential_info?.custom_llm_provider || "-" },
+          { label: t("name"), value: credentialToDelete?.credential_name },
+          { label: t("provider"), value: credentialToDelete?.credential_info?.custom_llm_provider || "-" },
         ]}
         confirmLoading={isCredentialDeleting}
         requiredConfirmation={credentialToDelete?.credential_name}

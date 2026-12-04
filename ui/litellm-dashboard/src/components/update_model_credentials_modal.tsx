@@ -11,12 +11,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { UiLoadingSpinner } from "@/components/ui/ui-loading-spinner";
 import { useZodForm } from "@/lib/forms/useZodForm";
+import { useMessages } from "@/i18n/locale";
+import { credentialsDetailMessages } from "@/i18n/modelDetails";
 
-const updateCredentialsSchema = z.object({
-  api_key: z.string().min(1, "Enter a new API key"),
-});
-
-type UpdateCredentialsValues = z.infer<typeof updateCredentialsSchema>;
+type UpdateCredentialsValues = { api_key: string };
 
 const EMPTY_VALUES: UpdateCredentialsValues = { api_key: "" };
 
@@ -35,6 +33,8 @@ export default function UpdateModelCredentialsModal({
   modelId,
   onUpdated,
 }: UpdateModelCredentialsModalProps) {
+  const t = useMessages(credentialsDetailMessages);
+  const updateCredentialsSchema = z.object({ api_key: z.string().min(1, t("requiredKey")) });
   const form = useZodForm(updateCredentialsSchema, { defaultValues: EMPTY_VALUES });
   const [isSaving, setIsSaving] = useState(false);
 
@@ -46,7 +46,7 @@ export default function UpdateModelCredentialsModal({
   const handleSubmit = async (values: UpdateCredentialsValues) => {
     const apiKey = values.api_key?.trim();
     if (!apiKey) {
-      toast.fromError("Enter a new API key");
+      toast.fromError(t("requiredKey"));
       return;
     }
     setIsSaving(true);
@@ -56,13 +56,13 @@ export default function UpdateModelCredentialsModal({
         { litellm_params: { api_key: apiKey }, model_info: { id: modelId } },
         modelId,
       );
-      toast.success("API key updated");
+      toast.success(t("updatedKey"));
       form.reset(EMPTY_VALUES);
       onUpdated();
       onCancel();
     } catch (error) {
       console.error("Error updating API key:", error);
-      toast.fromError("Failed to update API key");
+      toast.fromError(t("updateError"));
     } finally {
       setIsSaving(false);
     }
@@ -72,35 +72,28 @@ export default function UpdateModelCredentialsModal({
     <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && close()}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[520px]">
         <DialogHeader>
-          <DialogTitle>Update API Key</DialogTitle>
+          <DialogTitle>{t("updateKey")}</DialogTitle>
         </DialogHeader>
-        <span className="block mb-4 text-sm text-muted-foreground">
-          Update this model&apos;s API key. Only the new key is sent; the rest of the deployment configuration is left
-          untouched.
-        </span>
+        <span className="block mb-4 text-sm text-muted-foreground">{t("updateDescription")}</span>
         <Alert variant="warning" className="mb-4">
           <TriangleAlert />
-          <AlertTitle>
-            Only the API key is rotated here. Models that authenticate with an Azure AD token, AWS credentials, or a
-            Vertex service-account JSON aren&apos;t supported yet; update those from the model&apos;s LiteLLM Params for
-            now.
-          </AlertTitle>
+          <AlertTitle>{t("updateHint")}</AlertTitle>
         </Alert>
         <form onSubmit={form.handleSubmit(handleSubmit)}>
           <FieldGroup>
-            <FormField control={form.control} name="api_key" label="New API Key">
+            <FormField control={form.control} name="api_key" label={t("keyLabel")}>
               {({ ref, ...field }) => (
-                <PasswordInput {...field} ref={ref} placeholder="Enter the new API key" autoComplete="new-password" />
+                <PasswordInput {...field} ref={ref} placeholder={t("keyPlaceholder")} autoComplete="new-password" />
               )}
             </FormField>
           </FieldGroup>
           <div className="flex justify-end items-center mt-4 gap-2.5">
             <Button type="button" variant="outline" onClick={close}>
-              Cancel
+              {t("cancel")}
             </Button>
             <Button type="submit" disabled={isSaving}>
               {isSaving && <UiLoadingSpinner className="size-4" />}
-              Update API Key
+              {t("updateKey")}
             </Button>
           </div>
         </form>

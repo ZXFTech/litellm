@@ -76,6 +76,46 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useMessages } from "@/i18n/locale";
+
+const copy = {
+  en: {
+    loadError: "Error loading auto router configuration",
+    success: "Auto router configuration updated successfully",
+    failure: "Failed to update auto router configuration",
+    custom: "Enter custom model name",
+    name: "Auto Router Name",
+    nameExample: "e.g., auto_router_1, smart_routing",
+    title: "Edit Auto Router Configuration",
+    description: "Edit the auto router configuration including routing logic, default models, and access settings.",
+    defaultModel: "Default Model",
+    selectDefault: "Select a default model",
+    embeddingModel: "Embedding Model",
+    selectEmbedding: "Select an embedding model",
+    accessGroups: "Model Access Groups",
+    accessGroupsHint: "Control who can access this auto router",
+    cancel: "Cancel",
+    save: "Save Changes",
+  },
+  "zh-CN": {
+    loadError: "无法加载自动路由配置",
+    success: "自动路由配置已更新",
+    failure: "无法更新自动路由配置",
+    custom: "输入自定义模型名称",
+    name: "自动路由器名称",
+    nameExample: "例如 auto_router_1 或 smart_routing",
+    title: "编辑自动路由配置",
+    description: "修改路由逻辑、默认模型和访问设置。",
+    defaultModel: "默认模型",
+    selectDefault: "选择默认模型",
+    embeddingModel: "嵌入模型",
+    selectEmbedding: "选择嵌入模型",
+    accessGroups: "模型访问组",
+    accessGroupsHint: "控制哪些用户可以访问此自动路由器",
+    cancel: "取消",
+    save: "保存修改",
+  },
+};
 
 interface EditAutoRouterModalProps {
   isVisible: boolean;
@@ -285,6 +325,7 @@ const EditAutoRouterModal: React.FC<EditAutoRouterModalProps> = ({
   userRole,
   isMemberManaged = false,
 }) => {
+  const t = useMessages(copy);
   const [loading, setLoading] = useState(false);
   const [modelAccessGroups, setModelAccessGroups] = useState<string[]>([]);
   const [modelInfo, setModelInfo] = useState<ModelGroup[]>([]);
@@ -457,7 +498,7 @@ const EditAutoRouterModal: React.FC<EditAutoRouterModalProps> = ({
       form.reset(routerFormValues);
     } catch (error) {
       console.error("Error parsing auto router config:", error);
-      toast.fromError("Error loading auto router configuration");
+      toast.fromError(t("loadError"));
     }
   };
 
@@ -583,7 +624,7 @@ const EditAutoRouterModal: React.FC<EditAutoRouterModalProps> = ({
         modelData.model_info.id,
       );
 
-      toast.success("Auto router configuration updated successfully");
+      toast.success(t("success"));
       const updatedModelData = {
         ...modelData,
         model_name: values.auto_router_name,
@@ -624,7 +665,7 @@ const EditAutoRouterModal: React.FC<EditAutoRouterModalProps> = ({
       model_info: updatedModelInfo,
     };
 
-    toast.success("Auto router configuration updated successfully");
+    toast.success(t("success"));
     onSuccess(updatedModelData);
     onCancel();
   };
@@ -633,7 +674,7 @@ const EditAutoRouterModal: React.FC<EditAutoRouterModalProps> = ({
     try {
       setLoading(true);
       await form.handleSubmit(saveValues, () => {
-        toast.fromError("Failed to update auto router configuration");
+        toast.fromError(t("failure"));
       })();
     } catch (error) {
       console.error("Error updating auto router:", error);
@@ -645,14 +686,12 @@ const EditAutoRouterModal: React.FC<EditAutoRouterModalProps> = ({
 
   const modelChoices: ModelChoice[] = [
     ...modelInfo.map((model) => ({ value: model.model_group, label: model.model_group })),
-    { value: "custom", label: "Enter custom model name" },
+    { value: "custom", label: t("custom") },
   ];
 
   const routerNameField = (
-    <FormField control={form.control} name="auto_router_name" label="Auto Router Name">
-      {({ ref, ...field }) => (
-        <Input {...field} ref={ref} readOnly={isMemberManaged} placeholder="e.g., auto_router_1, smart_routing" />
-      )}
+    <FormField control={form.control} name="auto_router_name" label={t("name")}>
+      {({ ref, ...field }) => <Input {...field} ref={ref} readOnly={isMemberManaged} placeholder={t("nameExample")} />}
     </FormField>
   );
 
@@ -662,10 +701,8 @@ const EditAutoRouterModal: React.FC<EditAutoRouterModalProps> = ({
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
           <TooltipProvider>
             <DialogHeader>
-              <DialogTitle>Edit Auto Router Configuration</DialogTitle>
-              <DialogDescription>
-                Edit the auto router configuration including routing logic, default models, and access settings.
-              </DialogDescription>
+              <DialogTitle>{t("title")}</DialogTitle>
+              <DialogDescription>{t("description")}</DialogDescription>
             </DialogHeader>
 
             <form onSubmit={(event) => event.preventDefault()} noValidate>
@@ -726,28 +763,28 @@ const EditAutoRouterModal: React.FC<EditAutoRouterModalProps> = ({
                       />
                     </div>
 
-                    <FormField control={form.control} name="auto_router_default_model" label="Default Model">
+                    <FormField control={form.control} name="auto_router_default_model" label={t("defaultModel")}>
                       {({ id, value, onChange, "aria-invalid": ariaInvalid, "aria-describedby": ariaDescribedBy }) => (
                         <ModelChoiceCombobox
                           id={id}
                           value={value}
                           onChange={onChange}
                           choices={modelChoices}
-                          placeholder="Select a default model"
+                          placeholder={t("selectDefault")}
                           ariaInvalid={ariaInvalid}
                           ariaDescribedBy={ariaDescribedBy}
                         />
                       )}
                     </FormField>
 
-                    <FormField control={form.control} name="auto_router_embedding_model" label="Embedding Model">
+                    <FormField control={form.control} name="auto_router_embedding_model" label={t("embeddingModel")}>
                       {({ id, value, onChange, "aria-invalid": ariaInvalid, "aria-describedby": ariaDescribedBy }) => (
                         <ModelChoiceCombobox
                           id={id}
                           value={value}
                           onChange={onChange}
                           choices={modelChoices}
-                          placeholder="Select an embedding model"
+                          placeholder={t("selectEmbedding")}
                           ariaInvalid={ariaInvalid}
                           ariaDescribedBy={ariaDescribedBy}
                         />
@@ -760,7 +797,7 @@ const EditAutoRouterModal: React.FC<EditAutoRouterModalProps> = ({
                   <FormField
                     control={form.control}
                     name="model_access_group"
-                    label={labelWithHint("Model Access Groups", "Control who can access this auto router")}
+                    label={labelWithHint(t("accessGroups"), t("accessGroupsHint"))}
                   >
                     {({ id, value, onChange, "aria-invalid": ariaInvalid, "aria-describedby": ariaDescribedBy }) => (
                       <AccessGroupTagsCombobox
@@ -779,19 +816,19 @@ const EditAutoRouterModal: React.FC<EditAutoRouterModalProps> = ({
 
             <DialogFooter>
               <Button variant="outline" onClick={onCancel}>
-                Cancel
+                {t("cancel")}
               </Button>
               {submitBlockedReason === null ? (
                 <Button disabled={loading} onClick={handleSubmit}>
                   {loading && <UiLoadingSpinner className="size-4" />}
-                  Save Changes
+                  {t("save")}
                 </Button>
               ) : (
                 <Tooltip>
                   <TooltipTrigger
                     render={
                       <Button disabled onClick={handleSubmit}>
-                        Save Changes
+                        {t("save")}
                       </Button>
                     }
                   />

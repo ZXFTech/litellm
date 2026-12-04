@@ -1,3 +1,5 @@
+import { useMessages } from "@/i18n/locale";
+import { autoRouterCopy } from "./autoRouterCopy";
 import React from "react";
 import { Label } from "@/components/ui/label";
 import { SearchSelect } from "@/components/shared/SearchSelect";
@@ -26,13 +28,14 @@ export default function ClassifierPrimarySettings({
   showValidationErrors?: boolean;
   section?: "all" | "judge" | "frequency";
 }) {
+  const t = useMessages(autoRouterCopy);
   const id = React.useId();
   const restriction = restrictedBy(value, "sessionAffinity");
   const frequency = classificationFrequency(value);
   const frequencyDescription = {
-    every_request: "Choose a model again for every request",
-    user_turn: "Reclassify when the user sends a new message",
-    session: "Keep the same tier for the session. Requires a client session ID",
+    every_request: t("classifyEveryRequestHelp"),
+    user_turn: t("classifyEveryUserTurnHelp"),
+    session: t("classifySessionHelp"),
   }[frequency];
   const usesJudge = usesLlmClassifier(effectiveClassifierType(value));
   const missingJudge = showValidationErrors && usesJudge && !value.classifier_llm_config?.model;
@@ -48,12 +51,12 @@ export default function ClassifierPrimarySettings({
     >
       {section !== "judge" && (
         <div className="space-y-2">
-          <Label htmlFor={`${id}-frequency`}>How often to classify</Label>
+          <Label htmlFor={`${id}-frequency`}>{t("classificationFrequency")}</Label>
           <Select
             items={[
-              { value: "every_request", label: "Every request" },
-              { value: "user_turn", label: "Every new user message" },
-              { value: "session", label: "Once per session" },
+              { value: "every_request", label: t("everyRequest") },
+              { value: "user_turn", label: t("everyUserTurn") },
+              { value: "session", label: t("oncePerSession") },
             ]}
             value={frequency}
             onValueChange={(frequency) => {
@@ -64,10 +67,10 @@ export default function ClassifierPrimarySettings({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="every_request">Every request</SelectItem>
-              <SelectItem value="user_turn">Every new user message</SelectItem>
+              <SelectItem value="every_request">{t("everyRequest")}</SelectItem>
+              <SelectItem value="user_turn">{t("everyUserTurn")}</SelectItem>
               <SelectItem value="session" disabled={Boolean(restriction)}>
-                Once per session
+                {t("oncePerSession")}
               </SelectItem>
             </SelectContent>
           </Select>
@@ -76,13 +79,13 @@ export default function ClassifierPrimarySettings({
       )}
       {section !== "frequency" && usesJudge && (
         <div className="space-y-2">
-          <Label htmlFor={`${id}-judge`}>Judge model</Label>
+          <Label htmlFor={`${id}-judge`}>{t("judgeModel")}</Label>
           <SearchSelect
             inputId={`${id}-judge`}
-            aria-label="Judge model"
+            aria-label={t("judgeModel")}
             options={modelOptions}
             value={value.classifier_llm_config?.model ?? ""}
-            placeholder="Select the judge model"
+            placeholder={t("selectJudgeModel")}
             allowClear={false}
             className={missingJudge ? "border-destructive" : undefined}
             onValueChange={(model) => {
@@ -100,7 +103,7 @@ export default function ClassifierPrimarySettings({
           />
           {missingJudge && (
             <p role="alert" className="text-xs text-destructive">
-              A judge model is required
+              {t("judgeRequired")}
             </p>
           )}
         </div>

@@ -14,6 +14,9 @@ interface TeamDropdownProps {
   pageSize?: number;
   id?: string;
   filterTeam?: (team: Team) => boolean;
+  placeholder?: string;
+  emptyText?: string;
+  loadingText?: string;
 }
 
 const TeamDropdown: React.FC<TeamDropdownProps> = ({
@@ -25,6 +28,9 @@ const TeamDropdown: React.FC<TeamDropdownProps> = ({
   pageSize = 20,
   id,
   filterTeam,
+  placeholder = "Search or select a team",
+  emptyText = "No teams found",
+  loadingText = "Loading teams…",
 }) => {
   const [search, setSearch] = useState("");
 
@@ -95,9 +101,9 @@ const TeamDropdown: React.FC<TeamDropdownProps> = ({
         hasNextPage={hasNextPage}
         isLoading={isLoading}
         isFetchingNextPage={isFetchingNextPage}
-        placeholder="Search or select a team"
-        emptyText="No teams found"
-        loadingText="Loading teams…"
+        placeholder={placeholder}
+        emptyText={emptyText}
+        loadingText={loadingText}
         disabled={disabled}
         inputId={id}
       />

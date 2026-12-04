@@ -13,6 +13,7 @@ import { NotificationsBell } from "@/components/Navbar/NotificationsBell/Notific
 import ViewSwitcher from "@/components/Navbar/ViewSwitcher";
 import LiteAdmin from "@/components/liteadmin/LiteAdmin";
 import ThemeToggle from "@/components/ThemeToggle/ThemeToggle";
+import { LanguageSelector } from "@/components/LanguageSelector";
 import WorkerDropdown from "@/components/Navbar/WorkerDropdown/WorkerDropdown";
 import { useWorker } from "@/hooks/useWorker";
 import { clearTokenCookies } from "@/utils/cookieUtils";
@@ -24,6 +25,13 @@ import { Ellipsis } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { CommandPaletteTrigger } from "@/components/CommandPalette/CommandPaletteTrigger";
+import { useMessages } from "@/i18n/locale";
+import { modelNavigationMessages } from "@/i18n/modelNavigation";
+
+const toolMessages = {
+  en: { more: "More options", tools: "Gateway tools" },
+  "zh-CN": { more: "更多选项", tools: "网关工具" },
+};
 
 // Top bar for the dashboard shell. Sits only over the content column (the brand
 // lives in the sidebar header); mirrors the design's breadcrumb-left / tools-right layout.
@@ -36,7 +44,15 @@ export function DashboardHeader({
   navigationTrigger?: ReactNode;
   deploymentHealth?: ReactNode;
 }) {
-  const { title } = getBreadcrumb(usePathname());
+  const { title: breadcrumbTitle } = getBreadcrumb(usePathname());
+  const t = useMessages(modelNavigationMessages);
+  const toolsText = useMessages(toolMessages);
+  const title =
+    breadcrumbTitle === modelNavigationMessages.en.models
+      ? t("models")
+      : breadcrumbTitle === modelNavigationMessages.en["provider-configuration"]
+        ? t("provider-configuration")
+        : breadcrumbTitle;
   const isDesktop = useMediaQuery("(min-width: 768px)", { initializeWithValue: false });
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   if (isDesktop && mobileToolsOpen) setMobileToolsOpen(false);
@@ -77,6 +93,7 @@ export function DashboardHeader({
         )}
         <LiteAdmin />
         <ToolbarSeparator />
+        <LanguageSelector />
         <ThemeToggle />
         {deploymentHealth}
         <NotificationsBell accessToken={accessToken} />
@@ -86,15 +103,18 @@ export function DashboardHeader({
         {deploymentHealth}
         <NotificationsBell accessToken={accessToken} />
         <Popover open={!isDesktop && mobileToolsOpen} onOpenChange={setMobileToolsOpen}>
-          <PopoverTrigger render={<Button variant="ghost" size="icon" className="size-11" aria-label="More options" />}>
+          <PopoverTrigger
+            render={<Button variant="ghost" size="icon" className="size-11" aria-label={toolsText("more")} />}
+          >
             <Ellipsis />
           </PopoverTrigger>
           <PopoverContent align="end" className="max-w-[calc(100vw-2rem)]">
-            <PopoverTitle>Gateway tools</PopoverTitle>
+            <PopoverTitle>{toolsText("tools")}</PopoverTitle>
             <ViewSwitcher />
             {showWorkerSwitch && <WorkerDropdown onWorkerSwitch={handleWorkerSwitch} />}
             <div className="flex flex-wrap items-center gap-2">
               <LiteAdmin />
+              <LanguageSelector />
               <ThemeToggle />
             </div>
           </PopoverContent>

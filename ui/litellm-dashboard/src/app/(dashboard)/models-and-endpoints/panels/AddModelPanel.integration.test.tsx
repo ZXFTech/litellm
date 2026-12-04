@@ -4,6 +4,7 @@ import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CredentialItem } from "@/components/networking";
+import { AppLocaleProvider, useAppLocale } from "@/i18n/locale";
 import AddModelPanel from "./AddModelPanel";
 
 const modelCreateCall = vi.fn();
@@ -147,6 +148,15 @@ const baseModelInfo = { access_groups: undefined, mode: undefined };
 
 const { api_base: _omitted, ...ALWAYS_MOUNTED_WITHOUT_API_BASE } = alwaysMounted;
 
+function LocaleSwitchForTest() {
+  const { locale, setLocale } = useAppLocale();
+  return (
+    <button type="button" onClick={() => setLocale(locale === "en" ? "zh-CN" : "en")}>
+      Switch language
+    </button>
+  );
+}
+
 const setup = async (searchParams?: string, onUrlUpdate?: OnUrlUpdateFunction) => {
   const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   renderWithProviders(<AddModelPanel />, { searchParams, onUrlUpdate });
@@ -187,6 +197,30 @@ describe("AddModelPanel submit payload contract", () => {
     mockUseModelCostMap.mockReturnValue({ data: {} });
     mockPtuEnabled.mockReturnValue(false);
     mockAuthorized.mockReturnValue(PROXY_ADMIN);
+  });
+
+  it("translates both the model form and provider field labels without clearing a draft", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <AppLocaleProvider>
+        <LocaleSwitchForTest />
+        <AddModelPanel />
+      </AppLocaleProvider>,
+      { searchParams: "?provider=openai" },
+    );
+
+    fireEvent.change(await screen.findByPlaceholderText("gpt-3.5-turbo"), { target: { value: "fixture-model" } });
+
+    await user.click(screen.getByRole("button", { name: "Switch language" }));
+    expect(await screen.findByRole("heading", { name: "添加模型" })).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "已有凭证" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "获取可用模型" })).toBeDisabled();
+    expect(screen.getByLabelText("API 密钥")).toBeVisible();
+    expect(screen.getByPlaceholderText("gpt-3.5-turbo")).toHaveValue("fixture-model");
+
+    await user.click(screen.getByRole("button", { name: "Switch language" }));
+    expect(await screen.findByRole("heading", { name: "Add Model" })).toBeVisible();
+    expect(screen.getByPlaceholderText("gpt-3.5-turbo")).toHaveValue("fixture-model");
   });
 
   it("fills Provider from a saved credential and submits the model using that provider and credential", async () => {

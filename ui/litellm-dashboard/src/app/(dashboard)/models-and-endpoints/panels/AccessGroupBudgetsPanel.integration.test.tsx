@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AppLocaleProvider, useAppLocale } from "@/i18n/locale";
 
 const { GET, PUT, DELETE, userRole } = vi.hoisted(() => ({
   GET: vi.fn(),
@@ -40,14 +41,19 @@ const FREE_GROUP = {
   budget: null,
 };
 
-const renderPanel = () => {
+const renderPanel = (panel = <AccessGroupBudgetsPanel />) => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <AccessGroupBudgetsPanel />
-    </QueryClientProvider>,
-  );
+  return render(<QueryClientProvider client={queryClient}>{panel}</QueryClientProvider>);
 };
+
+function ChooseLanguage() {
+  const { setLocale } = useAppLocale();
+  return (
+    <button type="button" onClick={() => setLocale("zh-CN")}>
+      Switch language
+    </button>
+  );
+}
 
 const openActions = async (accessGroup: string) => {
   await userEvent.click(await screen.findByTestId(`access-group-actions-${accessGroup}`));
@@ -66,19 +72,42 @@ describe("AccessGroupBudgetsPanel", () => {
     renderPanel();
 
     expect(await screen.findByText("premium")).toBeInTheDocument();
-    expect(screen.getByText("$1.2500")).toBeInTheDocument();
-    expect(screen.getByText("of $2.50")).toBeInTheDocument();
+    expect(screen.getByText("¥1.2500")).toBeInTheDocument();
+    expect(screen.getByText("of ¥2.50")).toBeInTheDocument();
     expect(screen.getByText("monthly")).toBeInTheDocument();
     expect(GET).toHaveBeenCalledWith("/access_group/list");
   });
 
-  it("keeps a sub-cent budget readable instead of rounding it away to $0.00", async () => {
+  it("keeps a budget smaller than one fen readable instead of rounding it away to zero", async () => {
     GET.mockResolvedValue({
       data: { access_groups: [{ ...BUDGETED_GROUP, budget: { ...BUDGETED_GROUP.budget, max_budget: 0.00002 } }] },
     });
     renderPanel();
 
-    expect(await screen.findByText("of $0.00002")).toBeInTheDocument();
+    expect(await screen.findByText("of ¥0.00002")).toBeInTheDocument();
+  });
+
+  it("translates the budget table and editing dialog while preserving the CNY amount", async () => {
+    renderPanel(
+      <AppLocaleProvider>
+        <ChooseLanguage />
+        <AccessGroupBudgetsPanel />
+      </AppLocaleProvider>,
+    );
+    try {
+      await userEvent.click(screen.getByRole("button", { name: "Switch language" }));
+
+      expect(await screen.findByRole("columnheader", { name: "共享支出" })).toBeVisible();
+      expect(screen.getByText("¥1.2500")).toBeVisible();
+      expect(screen.getByText("每月")).toBeVisible();
+
+      await openActions("premium");
+      await userEvent.click(await screen.findByRole("menuitem", { name: "编辑预算" }));
+      expect(await screen.findByRole("dialog", { name: "编辑“premium”的预算" })).toBeVisible();
+    } finally {
+      localStorage.removeItem("litellm_ui_locale");
+      document.documentElement.lang = "en";
+    }
   });
 
   it("shows a group with no budget as unlimited and offers nothing to clear", async () => {

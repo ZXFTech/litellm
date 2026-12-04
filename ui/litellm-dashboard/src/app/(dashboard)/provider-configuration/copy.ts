@@ -4,7 +4,7 @@ export const copy = {
   en: {
     title: "Provider Configuration",
     modelParameters: "Model Parameters",
-    language: "Page language",
+    addModel: "Add Model",
     provider: "Provider",
     selectProvider: "Select a provider",
     loadingProviders: "Loading providers…",
@@ -42,7 +42,7 @@ export const copy = {
   "zh-CN": {
     title: "供应商配置",
     modelParameters: "模型参数",
-    language: "页面语言",
+    addModel: "添加模型",
     provider: "供应商",
     selectProvider: "选择供应商",
     loadingProviders: "正在加载供应商…",

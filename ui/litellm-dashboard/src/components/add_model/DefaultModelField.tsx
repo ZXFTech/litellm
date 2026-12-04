@@ -1,3 +1,5 @@
+import { useMessages } from "@/i18n/locale";
+import { autoRouterCopy } from "./autoRouterCopy";
 import React from "react";
 import { Info } from "lucide-react";
 import { SearchSelect } from "@/components/shared/SearchSelect";
@@ -18,6 +20,7 @@ const defaultModelPlaceholderFor = (derivedDefaultModel: string | undefined, isC
 };
 
 const DefaultModelField = ({ value, onChange, modelOptions }: DefaultModelFieldProps) => {
+  const t = useMessages(autoRouterCopy);
   const defaultModelPlaceholder = defaultModelPlaceholderFor(
     resolveComplexityDefaultModel(value),
     Boolean(value.custom_tier_set),
@@ -29,10 +32,10 @@ const DefaultModelField = ({ value, onChange, modelOptions }: DefaultModelFieldP
   };
 
   return (
-    <div className="mt-4 mb-2" role="group" aria-label="Default model configuration">
+    <div className="mt-4 mb-2" role="group" aria-label={t("defaultModelConfig")}>
       <div className="flex items-center gap-2 mb-2">
-        <strong className="text-base font-semibold">Default Model</strong>
-        <SimpleTooltip content="Leave empty to follow the tiers. A model chosen here is pinned: it stays the default however the tiers change.">
+        <strong className="text-base font-semibold">{t("defaultModel")}</strong>
+        <SimpleTooltip content={t("defaultModelPin")}>
           <Info className="size-4 text-muted-foreground" />
         </SimpleTooltip>
       </div>
@@ -41,13 +44,11 @@ const DefaultModelField = ({ value, onChange, modelOptions }: DefaultModelFieldP
         value={value.default_model ?? ""}
         onValueChange={handleDefaultModelChange}
         placeholder={defaultModelPlaceholder}
-        emptyText="No models found"
-        aria-label="Default model"
+        emptyText={t("noModels")}
+        aria-label={t("defaultModelLabel")}
       />
       <span className="block mt-1 text-xs text-muted-foreground">
-        {isForecastClassifier(value.classifier_type)
-          ? "Used when routing cannot find a suitable model. Classifier failures route to the capable solver."
-          : 'Used when the tier the request lands in has no model, and when the classifier fails with "Route to the default model" selected.'}
+        {isForecastClassifier(value.classifier_type) ? t("defaultModelForecastHelp") : t("defaultModelTierHelp")}
       </span>
     </div>
   );

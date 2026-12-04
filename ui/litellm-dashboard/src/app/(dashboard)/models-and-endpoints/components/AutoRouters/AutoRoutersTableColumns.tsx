@@ -18,6 +18,28 @@ import { cn } from "@/lib/cva.config";
 
 import { AutoRouterRow } from "./autoRouterRows";
 import { fitPills } from "./fitPills";
+import { useMessages } from "@/i18n/locale";
+
+const copy = {
+  en: {
+    open: "Open actions for {name}",
+    delete: "Delete auto router",
+    name: "Name",
+    type: "Type",
+    routes: "Routes to",
+    defaultModel: "Default model",
+    created: "Created",
+  },
+  "zh-CN": {
+    open: "打开 {name} 的操作菜单",
+    delete: "删除自动路由器",
+    name: "名称",
+    type: "类型",
+    routes: "目标模型",
+    defaultModel: "默认模型",
+    created: "创建时间",
+  },
+};
 
 function TypeCell({ row }: { row: AutoRouterRow }) {
   return (
@@ -71,10 +93,11 @@ function AutoRouterRowActions({
   row: AutoRouterRow;
   onDeleteClick: (row: AutoRouterRow) => void;
 }) {
+  const t = useMessages(copy);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`Open actions for ${row.name}`}
+        aria-label={t("open", { name: row.name })}
         data-testid={`auto-router-actions-${row.id}`}
         className={cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), "text-muted-foreground")}
       >
@@ -87,7 +110,7 @@ function AutoRouterRowActions({
           onClick={() => onDeleteClick(row)}
         >
           <Trash2 />
-          Delete auto router
+          {t("delete")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -100,75 +123,85 @@ interface AutoRoutersTableColumnsDeps {
   onDeleteClick: (row: AutoRouterRow) => void;
 }
 
-export const getAutoRoutersTableColumns = ({
+export const useAutoRoutersTableColumns = ({
   canModify,
   onRouterClick,
   onDeleteClick,
-}: AutoRoutersTableColumnsDeps): ColumnDef<AutoRouterRow>[] => [
-  {
-    id: "name",
-    accessorKey: "name",
-    meta: { title: "Name" },
-    header: ({ column }) => <DataTableSortHeader column={column} title="Name" />,
-    size: 260,
-    enableSorting: true,
-    cell: ({ row }) => <IdentityCell title={row.original.name || "-"} onClick={() => onRouterClick(row.original)} />,
-  },
-  {
-    id: "kind",
-    accessorKey: "kind",
-    meta: { title: "Type" },
-    header: "Type",
-    size: 180,
-    enableSorting: false,
-    cell: ({ row }) => <TypeCell row={row.original} />,
-  },
-  {
-    id: "targets",
-    meta: { title: "Routes to" },
-    header: "Routes to",
-    size: 320,
-    enableSorting: false,
-    cell: ({ row }) => <TargetsCell targets={row.original.targets} />,
-  },
-  {
-    id: "defaultModel",
-    accessorKey: "defaultModel",
-    meta: { title: "Default model" },
-    header: "Default model",
-    size: 200,
-    enableSorting: false,
-    cell: ({ row }) =>
-      row.original.defaultModel ? (
-        <Badge variant="secondary" className="max-w-full truncate font-normal" title={row.original.defaultModel}>
-          {row.original.defaultModel}
-        </Badge>
-      ) : (
-        <span className="text-sm text-muted-foreground">-</span>
-      ),
-  },
-  {
-    id: "createdAt",
-    accessorKey: "createdAt",
-    meta: { title: "Created" },
-    header: ({ column }) => <DataTableSortHeader column={column} title="Created" />,
-    size: 150,
-    enableSorting: true,
-    sortingFn: "datetime",
-    sortUndefined: "last",
-    cell: ({ row }) => <DateCell value={row.original.createdAt} precision="date" />,
-  },
-  ...(canModify
-    ? [
-        {
-          id: "actions",
-          meta: { title: "" },
-          header: "",
-          size: 60,
-          enableSorting: false,
-          cell: ({ row }) =>
-            row.original.canDelete ? <AutoRouterRowActions row={row.original} onDeleteClick={onDeleteClick} /> : null,
-        } satisfies ColumnDef<AutoRouterRow>,
-      ]
-    : []),
-];
+}: AutoRoutersTableColumnsDeps): ColumnDef<AutoRouterRow>[] => {
+  const t = useMessages(copy);
+  return useMemo<ColumnDef<AutoRouterRow>[]>(
+    () => [
+      {
+        id: "name",
+        accessorKey: "name",
+        meta: { title: t("name") },
+        header: ({ column }) => <DataTableSortHeader column={column} title={t("name")} />,
+        size: 260,
+        enableSorting: true,
+        cell: ({ row }) => (
+          <IdentityCell title={row.original.name || "-"} onClick={() => onRouterClick(row.original)} />
+        ),
+      },
+      {
+        id: "kind",
+        accessorKey: "kind",
+        meta: { title: t("type") },
+        header: t("type"),
+        size: 180,
+        enableSorting: false,
+        cell: ({ row }) => <TypeCell row={row.original} />,
+      },
+      {
+        id: "targets",
+        meta: { title: t("routes") },
+        header: t("routes"),
+        size: 320,
+        enableSorting: false,
+        cell: ({ row }) => <TargetsCell targets={row.original.targets} />,
+      },
+      {
+        id: "defaultModel",
+        accessorKey: "defaultModel",
+        meta: { title: t("defaultModel") },
+        header: t("defaultModel"),
+        size: 200,
+        enableSorting: false,
+        cell: ({ row }) =>
+          row.original.defaultModel ? (
+            <Badge variant="secondary" className="max-w-full truncate font-normal" title={row.original.defaultModel}>
+              {row.original.defaultModel}
+            </Badge>
+          ) : (
+            <span className="text-sm text-muted-foreground">-</span>
+          ),
+      },
+      {
+        id: "createdAt",
+        accessorKey: "createdAt",
+        meta: { title: t("created") },
+        header: ({ column }) => <DataTableSortHeader column={column} title={t("created")} />,
+        size: 150,
+        enableSorting: true,
+        sortingFn: "datetime",
+        sortUndefined: "last",
+        cell: ({ row }) => <DateCell value={row.original.createdAt} precision="date" />,
+      },
+      ...(canModify
+        ? [
+            {
+              id: "actions",
+              meta: { title: "" },
+              header: "",
+              size: 60,
+              enableSorting: false,
+              cell: ({ row }) =>
+                row.original.canDelete ? (
+                  <AutoRouterRowActions row={row.original} onDeleteClick={onDeleteClick} />
+                ) : null,
+            } satisfies ColumnDef<AutoRouterRow>,
+          ]
+        : []),
+    ],
+    [canModify, onRouterClick, onDeleteClick, t],
+  );
+};
