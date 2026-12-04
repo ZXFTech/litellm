@@ -134,7 +134,7 @@ function ModelDetails({ model, view, setView }: { model: CatalogModel; view: Vie
                   <TableHeader>
                     <TableRow>
                       <TableHead>Parameter</TableHead>
-                      <TableHead>Type</TableHead>
+                      <TableHead className="min-w-20">Type</TableHead>
                       <TableHead>Purpose</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -144,7 +144,7 @@ function ModelDetails({ model, view, setView }: { model: CatalogModel; view: Vie
                         <TableCell className="whitespace-normal">
                           <code className="wrap-anywhere">{name}</code>
                         </TableCell>
-                        <TableCell className="whitespace-normal">{type}</TableCell>
+                        <TableCell className="break-normal whitespace-normal">{type}</TableCell>
                         <TableCell className="whitespace-normal">{description}</TableCell>
                       </TableRow>
                     ))}
