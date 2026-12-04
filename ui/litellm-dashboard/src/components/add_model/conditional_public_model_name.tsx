@@ -6,6 +6,7 @@ import { useFormContext, useWatch } from "react-hook-form";
 import { DataTable } from "@/components/shared/DataTable";
 import { Input } from "@/components/ui/input";
 import { SimpleTooltip } from "@/components/ui/tooltip";
+import { formatModelModalities } from "@/lib/formatModelModalities";
 import { validatorRules } from "../common_components/formRules";
 import { MountedFormField, type MountedFormValues } from "../common_components/MountedFormField";
 import { Providers, resolveLitellmProviderSlug } from "../provider_info_helpers";
@@ -125,15 +126,6 @@ const columns: ColumnDef<ModelMapping>[] = [
   },
 ];
 
-const modalityLabels: Readonly<Record<string, string>> = {
-  text: "文本",
-  image: "图像",
-  audio: "音频",
-  video: "视频",
-  file: "文件",
-  embedding: "向量嵌入",
-};
-
 const ConditionalPublicModelName: React.FC<ConditionalPublicModelNameProps> = ({ discoveredModels }) => {
   const t = useMessages(addModelMessages);
   const { locale } = useAppLocale();
@@ -158,24 +150,19 @@ const ConditionalPublicModelName: React.FC<ConditionalPublicModelNameProps> = ({
       return modelsById.get(modelId.slice(providerPrefix.length));
     };
 
-    const formatModalities = (modalities: readonly string[] | null | undefined) => {
-      if (!modalities?.length) return t("unknownModality");
-      return locale === "en"
-        ? modalities.join(", ")
-        : modalities.map((modality) => modalityLabels[modality] ?? modality).join("、");
-    };
-
     return [
       ...columns,
       {
         id: "input_modalities",
         header: t("inputModalities"),
-        cell: ({ row }) => formatModalities(findModel(row.original.litellm_model)?.input_modalities),
+        cell: ({ row }) =>
+          formatModelModalities(findModel(row.original.litellm_model)?.input_modalities, locale, t("unknownModality")),
       },
       {
         id: "output_modalities",
         header: t("outputModalities"),
-        cell: ({ row }) => formatModalities(findModel(row.original.litellm_model)?.output_modalities),
+        cell: ({ row }) =>
+          formatModelModalities(findModel(row.original.litellm_model)?.output_modalities, locale, t("unknownModality")),
       },
     ];
   }, [discoveredModels, selectedProvider, locale, t]);

@@ -6,9 +6,17 @@ import { cn } from "@/lib/cva.config";
 
 const NUMERIC_CELL_CLASS = "text-right tabular-nums";
 
-const Table = React.forwardRef<HTMLTableElement, React.ComponentPropsWithoutRef<"table">>(
-  ({ className, ...props }, ref) => (
-    <div data-slot="table-container" className="relative w-full overflow-x-auto">
+interface TableProps extends React.ComponentPropsWithoutRef<"table"> {
+  containerProps?: React.ComponentProps<"div">;
+}
+
+const Table = React.forwardRef<HTMLTableElement, TableProps>(
+  ({ className, containerProps, ...props }, ref) => (
+    <div
+      {...containerProps}
+      data-slot="table-container"
+      className={cn("relative w-full overflow-x-auto", containerProps?.className)}
+    >
       <table ref={ref} data-slot="table" className={cn("w-full caption-bottom text-sm", className)} {...props} />
     </div>
   ),

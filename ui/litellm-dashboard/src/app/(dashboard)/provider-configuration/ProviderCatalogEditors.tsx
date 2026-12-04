@@ -1,8 +1,17 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { z } from "zod";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -17,6 +26,7 @@ import {
   type CatalogModelDetails,
   type ProviderProfile,
   type SaveCatalogModel,
+  type SaveProvider,
 } from "@/lib/providerCatalog";
 import type { ManagementLabels } from "./managementCopy";
 
@@ -53,6 +63,15 @@ function editorActions(labels: ManagementLabels, busy: boolean, onCancel: () => 
 const value = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
 const nullable = (data: FormData, key: string) => value(data, key) || null;
 
+function normalizeApiBase(base: string | null | undefined) {
+  return (
+    base
+      ?.trim()
+      .replace(/\/+$/, "")
+      .replace(/^https?:\/\/[^/?#]+/i, (authority) => authority.toLowerCase()) || null
+  );
+}
+
 function localId() {
   return Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (byte) =>
     byte.toString(16).padStart(2, "0"),
@@ -60,10 +79,11 @@ function localId() {
 }
 
 export function ProviderEditor({
-  profile,
+  profile: initialProfile,
   providerOptions,
   credentials,
   labels,
+  returnFocus,
   onCancel,
   onSaved,
 }: {
@@ -71,47 +91,78 @@ export function ProviderEditor({
   providerOptions: readonly ProviderCreateInfo[];
   credentials: readonly CredentialItem[];
   labels: ManagementLabels;
+  returnFocus?: HTMLElement | null;
   onCancel: () => void;
   onSaved: (providerId: string) => void;
 }) {
+  const [profile] = useState(initialProfile);
   const id = useRef(profile?.id);
-  const [version] = useState(profile?.version ?? 0);
   const [provider, setProvider] = useState(profile?.provider ?? "");
+  const [sourceChange, setSourceChange] = useState<SaveProvider | null>(null);
+  const providerField = useRef<HTMLSelectElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  const cancelSourceChange = useRef<HTMLButtonElement>(null);
   const credentialOptions = credentials.filter(({ credential_info }) => {
     const slug = credential_info?.custom_llm_provider;
     return typeof slug === "string" && resolveLitellmProviderSlug(slug) === provider;
   });
   const mutation = useMutation({
-    mutationFn: ({ providerId, data }: { providerId: string; data: FormData }) =>
-      saveProvider(providerId, {
-        provider,
-        name: value(data, "name"),
-        api_base: nullable(data, "api_base"),
-        credential_name: nullable(data, "credential_name"),
-        sync_interval_minutes: Number(value(data, "sync_interval_minutes")) || null,
-        version,
-      }),
+    mutationFn: ({ providerId, body }: { providerId: string; body: SaveProvider }) => saveProvider(providerId, body),
     onSuccess: (_, { providerId }) => onSaved(providerId),
   });
 
+  function save(body: SaveProvider) {
+    id.current ??= localId();
+    mutation.mutate({ providerId: id.current, body });
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    id.current ??= localId();
-    mutation.mutate({ providerId: id.current, data: new FormData(event.currentTarget) });
+    if (mutation.isPending || sourceChange) return;
+
+    const data = new FormData(event.currentTarget);
+    const body = {
+      provider,
+      name: value(data, "name"),
+      api_base: nullable(data, "api_base"),
+      credential_name: String(data.get("credential_name") ?? "") || null,
+      sync_interval_minutes: Number(value(data, "sync_interval_minutes")) || null,
+      version: profile?.version ?? 0,
+    };
+    if (
+      profile &&
+      (normalizeApiBase(body.api_base) !== normalizeApiBase(profile.api_base) ||
+        body.credential_name !== (profile.credential_name ?? null))
+    ) {
+      setSourceChange(body);
+      return;
+    }
+    save(body);
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{profile ? labels.editProvider : labels.addProvider}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <form className="space-y-4" onSubmit={submit}>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !mutation.isPending && !sourceChange) onCancel();
+      }}
+    >
+      <DialogContent
+        className="sm:max-w-2xl"
+        showCloseButton={false}
+        initialFocus={profile ? nameField : providerField}
+        finalFocus={returnFocus ? () => returnFocus : undefined}
+      >
+        <DialogHeader>
+          <DialogTitle>{profile ? labels.editProvider : labels.addProvider}</DialogTitle>
+        </DialogHeader>
+        <form className="space-y-4" aria-busy={mutation.isPending} onSubmit={submit}>
           <div className="grid gap-4 sm:grid-cols-2">
             <EditorField label={labels.provider}>
               {(fieldId) => (
                 <NativeSelect
                   id={fieldId}
+                  ref={providerField}
                   className="w-full"
                   value={provider}
                   disabled={Boolean(profile)}
@@ -134,7 +185,7 @@ export function ProviderEditor({
               )}
             </EditorField>
             <EditorField label={labels.providerName}>
-              {(fieldId) => <Input id={fieldId} name="name" defaultValue={profile?.name} required />}
+              {(fieldId) => <Input id={fieldId} ref={nameField} name="name" defaultValue={profile?.name} required />}
             </EditorField>
             <EditorField label={labels.apiBase}>
               {(fieldId) => <Input id={fieldId} name="api_base" type="url" defaultValue={profile?.api_base ?? ""} />}
@@ -183,8 +234,35 @@ export function ProviderEditor({
             mutation.error ? extractProxyErrorMessage(mutation.error) : undefined,
           )}
         </form>
-      </CardContent>
-    </Card>
+        <AlertDialog
+          open={sourceChange !== null}
+          onOpenChange={(open) => {
+            if (!open) setSourceChange(null);
+          }}
+        >
+          <AlertDialogContent initialFocus={cancelSourceChange}>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{labels.sourceChangeTitle}</AlertDialogTitle>
+              <AlertDialogDescription>{labels.sourceChangeDescription}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel ref={cancelSourceChange}>{labels.cancel}</AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                closeOnClick={false}
+                onClick={() => {
+                  if (!sourceChange || mutation.isPending) return;
+                  setSourceChange(null);
+                  save(sourceChange);
+                }}
+              >
+                {labels.confirmSourceChange}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </DialogContent>
+    </Dialog>
   );
 }
 

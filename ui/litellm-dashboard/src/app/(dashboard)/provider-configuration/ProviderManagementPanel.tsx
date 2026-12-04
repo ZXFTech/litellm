@@ -1,12 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Info } from "lucide-react";
 import { useCredentials } from "@/app/(dashboard)/hooks/credentials/useCredentials";
 import { useProviderFields } from "@/app/(dashboard)/hooks/providers/useProviderFields";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { extractProxyErrorMessage } from "@/lib/http/client";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { formatModelModalities } from "@/lib/formatModelModalities";
+import { ApiError, extractProxyErrorMessage } from "@/lib/http/client";
 import { toast } from "@/lib/toast";
 import {
   listProviders,
@@ -35,7 +38,46 @@ function QueryError({ error, retry, labels }: { error: unknown; retry: () => voi
   );
 }
 
+function CatalogTable({ label, busy, children }: { label: string; busy: boolean; children: ReactNode }) {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const [scrollable, setScrollable] = useState(false);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    const table = tableRef.current;
+    if (!viewport || !table || typeof ResizeObserver === "undefined") return;
+
+    const observer = new ResizeObserver(() => {
+      setScrollable(
+        viewport.scrollWidth > viewport.clientWidth + 1 || viewport.scrollHeight > viewport.clientHeight + 1,
+      );
+    });
+    observer.observe(viewport);
+    observer.observe(table);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <Table
+      ref={tableRef}
+      aria-label={label}
+      aria-busy={busy}
+      containerProps={{
+        ref: viewportRef,
+        role: scrollable ? "region" : undefined,
+        "aria-label": scrollable ? label : undefined,
+        tabIndex: scrollable ? 0 : undefined,
+        className: "max-h-[max(16rem,min(55vh,32rem))] overflow-auto scroll-pt-10 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+      }}
+    >
+      {children}
+    </Table>
+  );
+}
+
 const isActive = ({ status }: SyncRun) => status === "queued" || status === "running";
+const isAccessDenied = (error: unknown) => error instanceof ApiError && (error.status === 401 || error.status === 403);
 
 function ProviderDetails({
   profile,
@@ -46,7 +88,7 @@ function ProviderDetails({
   profile: ProviderProfile;
   language: Language;
   userId: string | null | undefined;
-  onEdit: () => void;
+  onEdit: (opener: HTMLElement) => void;
 }) {
   const labels = managementCopy[language];
   const queryClient = useQueryClient();
@@ -82,7 +124,18 @@ function ProviderDetails({
 
   const dateFormat = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" });
   const date = (when: string) => dateFormat.format(new Date(when));
-  const busy = sync.isPending || history.data?.some(isActive);
+  const modelsDenied = isAccessDenied(models.error);
+  const historyDenied = isAccessDenied(history.error);
+  const visibleModels = modelsDenied ? undefined : models.data;
+  const runs = historyDenied ? undefined : history.data;
+  const activeRun = runs?.find(isActive);
+  const latestRun = runs?.[0];
+  const busy = sync.isPending || Boolean(activeRun);
+  const syncError = sync.error
+    ? extractProxyErrorMessage(sync.error)
+    : !busy && latestRun?.status === "failed"
+      ? latestRun.error || labels.failed
+      : null;
   const onSaved = () => {
     setModelEditor(null);
     void queryClient.invalidateQueries({ queryKey: providerCatalogKey });
@@ -94,13 +147,30 @@ function ProviderDetails({
       <Card>
         <CardHeader className="flex flex-wrap items-start justify-between gap-3">
           <CardTitle>{profile.name}</CardTitle>
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={onEdit}>
-              {labels.editProvider}
-            </Button>
-            <Button type="button" onClick={() => sync.mutate()} disabled={!profile.credential_name || busy}>
-              {labels.syncNow}
-            </Button>
+          <div className="flex max-w-full flex-col items-start gap-2 sm:items-end">
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" onClick={(event) => onEdit(event.currentTarget)}>
+                {labels.editProvider}
+              </Button>
+              <Button
+                type="button"
+                onClick={() => sync.mutate()}
+                disabled={!profile.credential_name || busy || historyDenied}
+                aria-busy={busy}
+              >
+                {labels.syncNow}
+              </Button>
+            </div>
+            {busy && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {activeRun ? labels[activeRun.status] : labels.syncSubmitting}
+              </p>
+            )}
+            {syncError && (
+              <p role="alert" className="wrap-anywhere text-sm text-destructive">
+                {syncError}
+              </p>
+            )}
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -123,73 +193,86 @@ function ProviderDetails({
             </div>
           </dl>
           {!profile.credential_name && <p className="text-sm text-muted-foreground">{labels.syncRequiresCredential}</p>}
-          {sync.error && (
-            <p role="alert" className="text-sm text-destructive">
-              {extractProxyErrorMessage(sync.error)}
-            </p>
-          )}
         </CardContent>
       </Card>
       <Card>
         <CardHeader className="flex flex-wrap items-start justify-between gap-3">
           <CardTitle>{labels.models}</CardTitle>
-          <Button type="button" variant="outline" onClick={() => setModelEditor("new")}>
+          <Button type="button" variant="outline" disabled={modelsDenied} onClick={() => setModelEditor("new")}>
             {labels.addModel}
           </Button>
         </CardHeader>
         <CardContent>
+          <CatalogTable label={labels.models} busy={models.isFetching}>
+            <TableHeader className="sticky top-0 z-10 bg-card">
+              <TableRow>
+                <TableHead>{labels.modelId}</TableHead>
+                <TableHead>{labels.mode}</TableHead>
+                <TableHead>{labels.inputs}</TableHead>
+                <TableHead>{labels.outputs}</TableHead>
+                <TableHead aria-label={labels.upstream}>
+                  <span className="inline-flex items-center gap-1">
+                    {labels.upstream}
+                    <TooltipProvider>
+                      <Tooltip>
+                        <TooltipTrigger
+                          type="button"
+                          aria-label={labels.upstreamHelpLabel}
+                          className="inline-flex size-6 cursor-help items-center justify-center rounded-sm text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        >
+                          <Info aria-hidden="true" className="size-4" />
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom">{labels.upstreamHelp}</TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  </span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visibleModels?.map((model) => (
+                <TableRow key={model.id}>
+                  <TableCell>
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="h-auto whitespace-normal p-0 text-start"
+                      onClick={() => setModelEditor(model)}
+                    >
+                      {model.id}
+                    </Button>
+                    {model.name !== model.id && <div className="text-muted-foreground">{model.name}</div>}
+                  </TableCell>
+                  <TableCell>{model.mode ?? labels.unknown}</TableCell>
+                  <TableCell>{formatModelModalities(model.input_modalities, language, labels.unknown)}</TableCell>
+                  <TableCell>{formatModelModalities(model.output_modalities, language, labels.unknown)}</TableCell>
+                  <TableCell>
+                    {model.upstream_present === true
+                      ? labels.present
+                      : model.upstream_present === false
+                        ? labels.missing
+                        : labels.upstreamUnknown}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </CatalogTable>
           {models.isPending && (
-            <p role="status" className="text-sm text-muted-foreground">
+            <p role="status" className="px-2 py-3 text-sm text-muted-foreground">
               {labels.loading}
             </p>
           )}
-          {models.isError && <QueryError error={models.error} retry={() => void models.refetch()} labels={labels} />}
-          {models.isSuccess &&
-            (models.data.length ? (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{labels.modelId}</TableHead>
-                    <TableHead>{labels.mode}</TableHead>
-                    <TableHead>{labels.inputs}</TableHead>
-                    <TableHead>{labels.outputs}</TableHead>
-                    <TableHead>{labels.upstream}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {models.data.map((model) => (
-                    <TableRow key={model.id}>
-                      <TableCell>
-                        <Button
-                          type="button"
-                          variant="link"
-                          className="h-auto whitespace-normal p-0 text-start"
-                          onClick={() => setModelEditor(model)}
-                        >
-                          {model.id}
-                        </Button>
-                        {model.name !== model.id && <div className="text-muted-foreground">{model.name}</div>}
-                      </TableCell>
-                      <TableCell>{model.mode ?? labels.unknown}</TableCell>
-                      <TableCell>{model.input_modalities?.join(", ") || labels.unknown}</TableCell>
-                      <TableCell>{model.output_modalities?.join(", ") || labels.unknown}</TableCell>
-                      <TableCell>
-                        {model.upstream_present === true
-                          ? labels.present
-                          : model.upstream_present === false
-                            ? labels.missing
-                            : labels.unknown}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            ) : (
-              <p className="text-sm text-muted-foreground">{labels.noModels}</p>
-            ))}
+          {models.isError && (
+            <div className="px-2 py-3">
+              <QueryError error={models.error} retry={() => void models.refetch()} labels={labels} />
+            </div>
+          )}
+          {models.isSuccess && models.data.length === 0 && (
+            <p className="px-2 py-3 text-sm text-muted-foreground">{labels.noModels}</p>
+          )}
         </CardContent>
       </Card>
-      {modelEditor && (
+      {modelEditor && !modelsDenied && (
         <CatalogModelEditor
           key={modelEditor === "new" ? "new" : modelEditor.id}
           model={modelEditor === "new" ? undefined : modelEditor}
@@ -204,37 +287,41 @@ function ProviderDetails({
           <CardTitle>{labels.history}</CardTitle>
         </CardHeader>
         <CardContent>
+          <CatalogTable label={labels.history} busy={history.isFetching}>
+            <TableHeader className="sticky top-0 z-10 bg-card">
+              <TableRow>
+                <TableHead>{labels.requested}</TableHead>
+                <TableHead>{labels.trigger}</TableHead>
+                <TableHead>{labels.status}</TableHead>
+                <TableHead>{labels.result}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {runs?.map((run) => (
+                <TableRow key={run.id}>
+                  <TableCell>{date(run.requested_at)}</TableCell>
+                  <TableCell>{labels[run.trigger]}</TableCell>
+                  <TableCell>{labels[run.status]}</TableCell>
+                  <TableCell className="whitespace-normal">
+                    {run.error ?? (run.model_count == null ? "—" : labels.syncResult(run.model_count))}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </CatalogTable>
           {history.isPending && (
-            <p role="status" className="text-sm text-muted-foreground">
+            <p role="status" className="px-2 py-3 text-sm text-muted-foreground">
               {labels.loading}
             </p>
           )}
-          {history.isError && <QueryError error={history.error} retry={() => void history.refetch()} labels={labels} />}
-          {history.isSuccess &&
-            (history.data.length ? (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{labels.requested}</TableHead>
-                    <TableHead>{labels.trigger}</TableHead>
-                    <TableHead>{labels.status}</TableHead>
-                    <TableHead>{labels.result}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {history.data.map((run) => (
-                    <TableRow key={run.id}>
-                      <TableCell>{date(run.requested_at)}</TableCell>
-                      <TableCell>{labels[run.trigger]}</TableCell>
-                      <TableCell>{labels[run.status]}</TableCell>
-                      <TableCell className="whitespace-normal">{run.error ?? run.model_count ?? "—"}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            ) : (
-              <p className="text-sm text-muted-foreground">{labels.noRuns}</p>
-            ))}
+          {history.isError && (
+            <div className="px-2 py-3">
+              <QueryError error={history.error} retry={() => void history.refetch()} labels={labels} />
+            </div>
+          )}
+          {history.isSuccess && history.data.length === 0 && (
+            <p className="px-2 py-3 text-sm text-muted-foreground">{labels.noRuns}</p>
+          )}
         </CardContent>
       </Card>
     </>
@@ -257,8 +344,10 @@ export default function ProviderManagementPanel({
     queryFn: ({ signal }) => listProviders(signal),
   });
   const [selectedId, select] = useState<string>();
-  const [editor, setEditor] = useState<"new" | "edit" | null>(null);
-  const selected = profiles.data?.find(({ id }) => id === selectedId) ?? profiles.data?.[0];
+  const [editor, setEditor] = useState<{ mode: "new" | "edit"; opener: HTMLElement } | null>(null);
+  const profilesDenied = isAccessDenied(profiles.error);
+  const availableProfiles = profilesDenied ? undefined : profiles.data;
+  const selected = availableProfiles?.find(({ id }) => id === selectedId) ?? availableProfiles?.[0];
 
   function onSaved(id: string) {
     select(id);
@@ -280,21 +369,25 @@ export default function ProviderManagementPanel({
                 id="managed-provider"
                 className="w-full sm:w-72"
                 value={selected?.id ?? ""}
-                disabled={!profiles.data?.length}
+                disabled={!availableProfiles?.length}
                 onChange={(event) => {
                   select(event.target.value);
                   setEditor(null);
                 }}
               >
                 {!selected && <NativeSelectOption value="">{labels.select}</NativeSelectOption>}
-                {profiles.data?.map(({ id, name }) => (
+                {availableProfiles?.map(({ id, name }) => (
                   <NativeSelectOption key={id} value={id}>
                     {name}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
             </div>
-            <Button type="button" onClick={() => setEditor("new")}>
+            <Button
+              type="button"
+              disabled={profilesDenied}
+              onClick={(event) => setEditor({ mode: "new", opener: event.currentTarget })}
+            >
               {labels.addProvider}
             </Button>
           </div>
@@ -311,24 +404,25 @@ export default function ProviderManagementPanel({
           )}
         </CardContent>
       </Card>
-      {editor && (editor === "new" || selected) && (
+      {editor && !profilesDenied && (editor.mode === "new" || selected) && (
         <ProviderEditor
-          key={editor === "new" ? "new" : selected?.id}
-          profile={editor === "edit" ? selected : undefined}
+          key={`provider-editor-${editor.mode === "new" ? "new" : selected?.id}`}
+          profile={editor.mode === "edit" ? selected : undefined}
           providerOptions={fields ?? []}
           credentials={credentials?.credentials ?? []}
           labels={labels}
+          returnFocus={editor.opener}
           onCancel={() => setEditor(null)}
           onSaved={onSaved}
         />
       )}
       {selected && (
         <ProviderDetails
-          key={selected.id}
+          key={`provider-details-${selected.id}`}
           profile={selected}
           language={language}
           userId={userId}
-          onEdit={() => setEditor("edit")}
+          onEdit={(opener) => setEditor({ mode: "edit", opener })}
         />
       )}
     </div>

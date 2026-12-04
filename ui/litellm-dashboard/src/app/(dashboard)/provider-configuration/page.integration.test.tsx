@@ -3,11 +3,23 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LanguageSelector } from "@/components/LanguageSelector";
 import { AppLocaleProvider } from "@/i18n/locale";
+import type { ProviderProfile, SaveProvider, SyncRun } from "@/lib/providerCatalog";
 import { fireEvent, renderWithProviders, screen, testQueryClient, waitFor, within } from "../../../../tests/test-utils";
 import ProviderConfigurationPage from "./page";
 
 const session = vi.hoisted(() => ({ isViewOnly: false }));
 const catalogModelWrite = vi.fn();
+const catalogProviderWrite = vi.fn();
+const managedProvider = {
+  id: "deepseek-source",
+  provider: "deepseek",
+  name: "DeepSeek source",
+  api_base: "https://api.deepseek.example/v1",
+  credential_name: "saved-deepseek",
+  sync_interval_minutes: 120,
+  next_sync_at: null,
+  version: 1,
+} satisfies ProviderProfile;
 const managedModel = {
   id: "deepseek-fixture",
   name: "DeepSeek Fixture Model",
@@ -19,6 +31,27 @@ const managedModel = {
   upstream_present: true,
   version: 1,
 };
+const completedRun = {
+  id: "scheduled-run",
+  provider_id: managedProvider.id,
+  requested_at: "2026-12-01T00:00:00Z",
+  started_at: "2026-12-01T00:00:01Z",
+  finished_at: "2026-12-01T00:00:02Z",
+  status: "succeeded",
+  trigger: "scheduled",
+  model_count: 1,
+  error: null,
+} satisfies SyncRun;
+const queuedRun = {
+  ...completedRun,
+  id: "manual-run",
+  requested_at: "2026-12-01T02:00:00Z",
+  started_at: null,
+  finished_at: null,
+  status: "queued",
+  trigger: "manual",
+  model_count: null,
+} satisfies SyncRun;
 
 vi.mock("@/app/(dashboard)/hooks/useAuthorized", () => ({
   default: () => ({ accessToken: "test-token", userId: "operator", userRole: "Admin", isViewOnly: session.isViewOnly }),
@@ -29,7 +62,10 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/ui/provider-configurati
 beforeEach(() => {
   session.isViewOnly = false;
   catalogModelWrite.mockClear();
+  catalogProviderWrite.mockClear();
+  let providerProfile: ProviderProfile = managedProvider;
   let managedModels = [managedModel];
+  let syncRuns: SyncRun[] = [completedRun];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
     switch (url.pathname) {
@@ -61,22 +97,22 @@ beforeEach(() => {
           credentials: [{ credential_name: "saved-deepseek", credential_info: { custom_llm_provider: "deepseek" } }],
         });
       case "/provider-catalog/providers":
+        return Response.json({ data: [providerProfile] });
+      case "/provider-catalog/providers/deepseek-source": {
+        if (!(input instanceof Request) || input.method !== "PUT") return new Response(null, { status: 404 });
+        const body: { profile: SaveProvider } = await input.json();
+        catalogProviderWrite(body);
+        providerProfile = { ...providerProfile, ...body.profile, version: providerProfile.version + 1 };
+        return Response.json(providerProfile);
+      }
+      case "/provider-catalog/providers/deepseek-source/models":
         return Response.json({
           data: [
-            {
-              id: "deepseek-source",
-              provider: "deepseek",
-              name: "DeepSeek source",
-              api_base: "https://api.deepseek.com/v1",
-              credential_name: "saved-deepseek",
-              sync_interval_minutes: 120,
-              next_sync_at: null,
-              version: 1,
-            },
+            ...managedModels,
+            { ...managedModel, id: "missing-fixture", upstream_present: false },
+            { ...managedModel, id: "unverified-fixture", upstream_present: null, input_modalities: null },
           ],
         });
-      case "/provider-catalog/providers/deepseek-source/models":
-        return Response.json({ data: managedModels });
       case "/provider-catalog/providers/deepseek-source/models/deepseek-fixture": {
         if (!(input instanceof Request) || input.method !== "PUT") return new Response(null, { status: 404 });
         const body = await input.json();
@@ -86,7 +122,11 @@ beforeEach(() => {
         return Response.json(saved);
       }
       case "/provider-catalog/providers/deepseek-source/sync":
-        return Response.json({ data: [] });
+        if (input instanceof Request && input.method === "POST") {
+          syncRuns = [queuedRun, completedRun];
+          return Response.json(queuedRun);
+        }
+        return Response.json({ data: syncRuns });
       case "/provider-catalog/models":
         return Response.json({
           data:
@@ -258,6 +298,98 @@ it("shows persisted catalog details and saves only the changed model value", asy
 
   expect(await panel.findByText("Updated model display name")).toBeVisible();
   expect(catalogModelWrite).toHaveBeenCalledWith({ version: 1, name: "Updated model display name" });
+});
+
+it("shows the provider catalog status and model modalities in Chinese", async () => {
+  const user = userEvent.setup();
+  renderWithProviders(
+    <AppLocaleProvider>
+      <LanguageSelector />
+      <ProviderConfigurationPage />
+    </AppLocaleProvider>,
+    { searchParams: { tab: "provider-management" } },
+  );
+
+  await user.click(screen.getByRole("radio", { name: "中文" }));
+  const models = within(await screen.findByRole("table", { name: "模型" }));
+  expect(models.getByRole("columnheader", { name: "供应商目录" })).toBeVisible();
+
+  const listed = within(models.getByRole("row", { name: /deepseek-fixture/ }));
+  expect(listed.getByRole("cell", { name: "已列出" })).toBeVisible();
+  expect(listed.getByRole("cell", { name: "文本、图像" })).toBeVisible();
+  expect(listed.getByRole("cell", { name: "文本" })).toBeVisible();
+
+  const missing = within(models.getByRole("row", { name: /missing-fixture/ }));
+  expect(missing.getByRole("cell", { name: "未列出" })).toBeVisible();
+  const unverified = within(models.getByRole("row", { name: /unverified-fixture/ }));
+  expect(unverified.getByRole("cell", { name: "未核实" })).toBeVisible();
+  expect(unverified.getByRole("cell", { name: "未知" })).toBeVisible();
+
+  await user.click(screen.getByRole("radio", { name: "English" }));
+});
+
+it("saves a changed API Base only after confirmation and keeps the draft when canceled", async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "provider-management" } });
+  const editProvider = await screen.findByRole("button", { name: "Edit provider" });
+  await user.click(editProvider);
+  const editor = within(await screen.findByRole("dialog", { name: "Edit provider" }));
+  expect(editor.getByRole("textbox", { name: "Display name" })).toHaveFocus();
+  const apiBase = "https://api.deepseek.example/catalog";
+  fireEvent.change(editor.getByRole("textbox", { name: "API Base" }), { target: { value: apiBase } });
+  await user.click(editor.getByRole("button", { name: "Save" }));
+
+  const confirmation = within(await screen.findByRole("alertdialog", { name: "Change sync source?" }));
+  expect(confirmation.getByText(/models imported only from the old source/)).toBeVisible();
+  expect(catalogProviderWrite).not.toHaveBeenCalled();
+  await user.click(confirmation.getByRole("button", { name: "Cancel" }));
+  expect(await editor.findByRole("textbox", { name: "API Base" })).toHaveValue(apiBase);
+  expect(catalogProviderWrite).not.toHaveBeenCalled();
+
+  await user.click(editor.getByRole("button", { name: "Save" }));
+  const reopened = within(await screen.findByRole("alertdialog", { name: "Change sync source?" }));
+  await user.click(reopened.getByRole("button", { name: "Confirm change" }));
+  expect(await screen.findByText(apiBase)).toBeVisible();
+  expect(catalogProviderWrite).toHaveBeenCalledExactlyOnceWith({
+    profile: expect.objectContaining({ api_base: apiBase, version: managedProvider.version }),
+  });
+  await waitFor(() => expect(editProvider).toHaveFocus());
+});
+
+it("saves a display name change without confirmation when the sync source is equivalent", async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "provider-management" } });
+  await user.click(await screen.findByRole("button", { name: "Edit provider" }));
+  const editor = within(await screen.findByRole("dialog", { name: "Edit provider" }));
+  const name = "Renamed DeepSeek source";
+  fireEvent.change(editor.getByRole("textbox", { name: "Display name" }), { target: { value: name } });
+  fireEvent.change(editor.getByRole("textbox", { name: "API Base" }), {
+    target: { value: "HTTPS://API.DEEPSEEK.EXAMPLE/v1/" },
+  });
+  await user.click(editor.getByRole("button", { name: "Save" }));
+
+  expect(await screen.findByRole("option", { name })).toBeVisible();
+  expect(screen.queryByRole("alertdialog", { name: "Change sync source?" })).not.toBeInTheDocument();
+  expect(catalogProviderWrite).toHaveBeenCalledExactlyOnceWith({
+    profile: expect.objectContaining({ name, version: managedProvider.version }),
+  });
+});
+
+it("shows a queued sync at the control while keeping the catalog and previous results visible", async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "provider-management" } });
+  const panel = within(await screen.findByRole("tabpanel", { name: "Provider Management" }));
+  const syncButton = await panel.findByRole("button", { name: "Sync now" });
+  expect(await panel.findByRole("button", { name: "deepseek-fixture" })).toBeVisible();
+  const history = within(await panel.findByRole("table", { name: "Sync history" }));
+  expect(history.getByRole("cell", { name: "1 model synced" })).toBeVisible();
+  await user.click(syncButton);
+
+  await waitFor(() => expect(panel.getByRole("status")).toHaveTextContent("Queued"));
+  expect(syncButton).toBeDisabled();
+  expect(panel.getByRole("button", { name: "deepseek-fixture" })).toBeVisible();
+  expect(history.getByRole("cell", { name: "Queued" })).toBeVisible();
+  expect(history.getByRole("cell", { name: "1 model synced" })).toBeVisible();
 });
 
 it("keeps a view-only admin on model parameters when opening the API key tab URL", () => {
