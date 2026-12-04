@@ -296,14 +296,17 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
   const pickedLitellmProvider = sortedProviderMetadata.find(
     (providerInfo) => providerInfo.provider === pickedProvider,
   )?.litellm_provider;
+  const providerSlug =
+    pickedLitellmProvider ?? (selectedProvider ? resolveLitellmProviderSlug(selectedProvider) : null);
+  const usesMiniMaxDefaultBase = providerSlug === resolveLitellmProviderSlug(Providers.MiniMax);
   const hiddenInlineFieldKeys = [
     ...(hideInlineApiKey ? ["api_key"] : []),
-    ...(selectedProvider === Providers.MiniMax ? ["api_base"] : []),
+    ...(usesMiniMaxDefaultBase ? ["api_base"] : []),
   ];
   const catalogScope = {
     provider: pickedLitellmProvider ?? "",
     api_base:
-      !selectedCredentialName && pickedProvider !== Providers.MiniMax && typeof apiBase === "string"
+      !selectedCredentialName && !usesMiniMaxDefaultBase && typeof apiBase === "string"
         ? apiBase.trim() || undefined
         : undefined,
     credential_name: selectedCredentialName ?? undefined,

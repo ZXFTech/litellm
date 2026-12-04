@@ -22,13 +22,13 @@ import { handleAddModelSubmit } from "./handle_add_model_submit";
 import { toast } from "@/lib/toast";
 
 const miniMaxProviderMetadata = vi.hoisted(() => ({
-  provider: "MiniMax",
+  provider: "MINIMAX",
   provider_display_name: "MiniMax",
   litellm_provider: "minimax",
   default_model_placeholder: "test-model",
   credential_fields: [
-    { key: "api_key", label: "MiniMax API Key", field_type: "password", required: true },
-    { key: "api_base", label: "API Base", field_type: "text" },
+    { key: "api_key", label: "API Key", field_type: "password", required: true },
+    { key: "api_base", label: "API Base URL", field_type: "text", default_value: "https://default.example.test/v1" },
   ],
 }));
 
@@ -332,7 +332,18 @@ describe("AddModelForm", () => {
     vi.mocked(modelCreateCall).mockClear();
     const props = createTestProps();
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
-    const { rerender } = renderWithProviders(<AddModelForm {...props} selectedProvider={Providers.Azure} />);
+    function FormWithProviderSelection() {
+      const [selectedProvider, setSelectedProvider] = useState<string | null>(Providers.Azure);
+      return (
+        <AddModelForm
+          {...props}
+          selectedProvider={selectedProvider}
+          setSelectedProvider={setSelectedProvider}
+          providerModels={["test-model"]}
+        />
+      );
+    }
+    const { rerender } = renderWithProviders(<FormWithProviderSelection />);
 
     await pickProvider(user, /Azure/);
     const azureBase = "https://azure.example.test";
@@ -340,9 +351,9 @@ describe("AddModelForm", () => {
     expect(props.mountedValues()).toHaveProperty("api_base", azureBase);
 
     await pickProvider(user, /MiniMax/);
-    rerender(<AddModelForm {...props} selectedProvider={Providers.MiniMax} providerModels={["test-model"]} />);
+    expect(props.form.getValues("custom_llm_provider")).toBe(miniMaxProviderMetadata.provider);
     expect(screen.queryByLabelText(/API Base/)).not.toBeInTheDocument();
-    fillApiKey("MiniMax API Key");
+    fillApiKey("API Key");
     await pickModel(user, "test-model");
     props.handleOk.mockImplementation(async () => {
       const result = await handleAddModelSubmit(props.mountedValues(), "test-access-token", null);
@@ -362,7 +373,7 @@ describe("AddModelForm", () => {
     const credentialBase = "https://minimax.example.test/v1";
     fireEvent.change(dialog.getByLabelText("Credential Name:"), { target: { value: "minimax-test" } });
     fireEvent.change(dialog.getByLabelText(/API Base/), { target: { value: credentialBase } });
-    fireEvent.change(dialog.getByLabelText(/MiniMax API Key/), { target: { value: "sk-test" } });
+    fireEvent.change(dialog.getByLabelText(/API Key/), { target: { value: "sk-test" } });
     await user.click(dialog.getByRole("button", { name: "Add Credential" }));
     await waitFor(() =>
       expect(onSubmit).toHaveBeenCalledWith(
