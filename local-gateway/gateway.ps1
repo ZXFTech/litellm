@@ -58,7 +58,18 @@ switch ($Action) {
     $keyLine = Get-Content -LiteralPath $envPath | Where-Object { $_.StartsWith('LITELLM_MASTER_KEY=') } | Select-Object -First 1
     if (!$keyLine) { throw 'Master key is missing from .env.' }
     $keyValue = $keyLine.Substring('LITELLM_MASTER_KEY='.Length)
-    $models = Invoke-RestMethod -Uri 'http://127.0.0.1:4000/v1/models' -Headers @{ Authorization = "Bearer $keyValue" } -TimeoutSec 15
-    [PSCustomObject]@{ readiness = $ready.status; database = $ready.db; liveness = $live.StatusCode; ui = $ui.StatusCode; configuredModels = @($models.data).Count; providerCalls = 'not performed' } | ConvertTo-Json
+    $headers = @{ Authorization = "Bearer $keyValue" }
+    $models = Invoke-RestMethod -Uri 'http://127.0.0.1:4000/v1/models' -Headers $headers -TimeoutSec 15
+    $probeName = 'verify-' + [Guid]::NewGuid().ToString('N')
+    $discoveryReady = $false
+    try {
+      Invoke-RestMethod -Uri "http://127.0.0.1:4000/credentials/model-discovery?credential_name=$probeName" -Headers $headers -TimeoutSec 15 | Out-Null
+    } catch {
+      $discoveryReady = $_.Exception.Response -and
+        [int]$_.Exception.Response.StatusCode -eq 404 -and
+        $_.ErrorDetails.Message -like '*The saved credential was not found.*'
+    }
+    if (!$discoveryReady) { throw 'The gateway model discovery route did not handle the credential probe.' }
+    [PSCustomObject]@{ readiness = $ready.status; database = $ready.db; liveness = $live.StatusCode; ui = $ui.StatusCode; configuredModels = @($models.data).Count; modelDiscovery = 'ready'; providerCalls = 'not performed' } | ConvertTo-Json
   }
 }

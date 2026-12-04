@@ -1,3 +1,4 @@
+import ast
 from functools import reduce
 from importlib.metadata import version
 from itertools import chain
@@ -8,6 +9,10 @@ from typing import Final
 
 
 LITELLM_VERSION: Final = "1.111.1"
+MODEL_DISCOVERY_SOURCE: Final = Path("/tmp/model-discovery-source")
+CREDENTIAL_ENDPOINTS: Final = "credential_endpoints/endpoints.py"
+CREDENTIAL_HYDRATION: Final = "common_utils/credential_hydration.py"
+MODEL_DISCOVERY: Final = "credential_endpoints/model_discovery.py"
 PRICING_FIELDS: Final = (
     (
         "cache_creation_input_token_cost_above_272k_tokens",
@@ -124,12 +129,61 @@ def prepare_overlay(path: Path, replacements: tuple[tuple[str, str], ...]) -> tu
     return path, patched
 
 
+def async_definition(path: Path, name: str) -> str:
+    source: Final = path.read_text(encoding="utf-8")
+    definition: Final = next(
+        node for node in ast.parse(source).body if isinstance(node, ast.AsyncFunctionDef) and node.name == name
+    )
+    first_line: Final = min((decorator.lineno for decorator in definition.decorator_list), default=definition.lineno)
+    return "".join(source.splitlines(keepends=True)[first_line - 1 : definition.end_lineno]).rstrip()
+
+
+def model_discovery_overlays(proxy_dir: Path) -> tuple[tuple[Path, str], ...]:
+    hydration_name: Final = "hydrate_named_credential_authoritative"
+    hydration_path: Final = proxy_dir / CREDENTIAL_HYDRATION
+    old_hydration: Final = async_definition(hydration_path, hydration_name)
+    new_hydration: Final = async_definition(MODEL_DISCOVERY_SOURCE / CREDENTIAL_HYDRATION, hydration_name)
+    compatible_hydration: Final = new_hydration.replace("_decrypted(", "decrypted_credential(")
+    route: Final = async_definition(
+        MODEL_DISCOVERY_SOURCE / CREDENTIAL_ENDPOINTS, "get_credential_available_models"
+    )
+    route_anchor: Final = '@router.get(\n    "/credentials/by_name/{credential_name:path}",'
+    fastapi_import: Final = "from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status"
+    module: Final = (MODEL_DISCOVERY_SOURCE / MODEL_DISCOVERY).read_text(encoding="utf-8")
+    compile(module, str(proxy_dir / MODEL_DISCOVERY), "exec")
+    return (
+        prepare_overlay(hydration_path, ((old_hydration, compatible_hydration),)),
+        prepare_overlay(
+            proxy_dir / CREDENTIAL_ENDPOINTS,
+            (
+                (
+                    fastapi_import,
+                    "import httpx\n"
+                    + fastapi_import.replace("Path, Request", "Path, Query, Request")
+                    + "\nfrom typing_extensions import assert_never",
+                ),
+                (
+                    "from .user_provider_credentials import (",
+                    "from .model_discovery import (DiscoveredModels, DiscoveryFailure, discover_credential_models, "
+                    "model_discovery_http_client)\n"
+                    "from .user_provider_credentials import (",
+                ),
+                (route_anchor, route + "\n\n\n" + route_anchor),
+            ),
+        ),
+        (proxy_dir / MODEL_DISCOVERY, module),
+    )
+
+
 def main() -> None:
     installed_version: Final = version("litellm")
     if installed_version != LITELLM_VERSION:
         raise SystemExit(f"Expected LiteLLM {LITELLM_VERSION}, found {installed_version}")
     package_dir: Final = Path(get_path("purelib")) / "litellm"
-    overlays: Final = tuple(prepare_overlay(package_dir / name, changes) for name, changes in REPLACEMENTS.items())
+    overlays: Final = (
+        *(prepare_overlay(package_dir / name, changes) for name, changes in REPLACEMENTS.items()),
+        *model_discovery_overlays(package_dir / "proxy"),
+    )
     for path, patched in overlays:
         path.write_text(patched, encoding="utf-8")
 
