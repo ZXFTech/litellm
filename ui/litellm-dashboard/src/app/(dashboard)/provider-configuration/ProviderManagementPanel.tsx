@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 import { useCredentials } from "@/app/(dashboard)/hooks/credentials/useCredentials";
 import { useProviderFields } from "@/app/(dashboard)/hooks/providers/useProviderFields";
@@ -68,7 +68,8 @@ function CatalogTable({ label, busy, children }: { label: string; busy: boolean;
         role: scrollable ? "region" : undefined,
         "aria-label": scrollable ? label : undefined,
         tabIndex: scrollable ? 0 : undefined,
-        className: "max-h-[max(16rem,min(55vh,32rem))] overflow-auto scroll-pt-10 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+        className:
+          "max-h-[max(16rem,min(55vh,32rem))] overflow-auto scroll-pt-10 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
       }}
     >
       {children}
@@ -92,9 +93,11 @@ function ProviderDetails({
 }) {
   const labels = managementCopy[language];
   const queryClient = useQueryClient();
+  const upstreamHelpId = useId();
   const [modelEditor, setModelEditor] = useState<"new" | CatalogModelDetails | null>(null);
   const modelsKey = [...providerCatalogKey, "models", userId, profile.id] as const;
   const historyKey = [...providerCatalogKey, "history", userId, profile.id] as const;
+  const manualSyncKey = [...historyKey, "manual"] as const;
   const models = useQuery({
     queryKey: modelsKey,
     queryFn: ({ signal }) => listProviderModels(profile.id, signal),
@@ -106,17 +109,28 @@ function ProviderDetails({
       query.state.data?.some(isActive) ? 1500 : profile.sync_interval_minutes ? 30000 : false,
   });
   const sync = useMutation({
-    mutationFn: () => requestProviderSync(profile.id),
+    mutationKey: manualSyncKey,
+    mutationFn: async () => {
+      const run = await requestProviderSync(profile.id);
+      if (!run) throw new Error(labels.failed);
+      return run;
+    },
     onSuccess: (run) => {
-      if (run)
-        queryClient.setQueryData<SyncRun[]>(historyKey, (prior) => [
-          run,
-          ...(prior ?? []).filter(({ id }) => id !== run.id),
-        ]);
+      queryClient.setQueryData<SyncRun[]>(historyKey, (prior) => [
+        run,
+        ...(prior ?? []).filter(({ id }) => id !== run.id),
+      ]);
       void queryClient.invalidateQueries({ queryKey: historyKey });
-      toast.success(labels.syncEnqueued);
     },
   });
+  const manualSync = useMutationState({
+    filters: { mutationKey: manualSyncKey, exact: true },
+    select: ({ state: { data, status, error } }) => ({
+      status,
+      error,
+      runId: data && typeof data === "object" && "id" in data && typeof data.id === "string" ? data.id : undefined,
+    }),
+  }).at(-1);
   const latestCompletedRun = history.data?.find((run) => !isActive(run))?.id;
   useEffect(() => {
     if (latestCompletedRun) void queryClient.invalidateQueries({ queryKey: providerCatalogKey });
@@ -128,14 +142,24 @@ function ProviderDetails({
   const historyDenied = isAccessDenied(history.error);
   const visibleModels = modelsDenied ? undefined : models.data;
   const runs = historyDenied ? undefined : history.data;
-  const activeRun = runs?.find(isActive);
+  const manualRun = runs?.find(({ id }) => id === manualSync?.runId);
+  const activeRun = manualRun && isActive(manualRun) ? manualRun : runs?.find(isActive);
   const latestRun = runs?.[0];
-  const busy = sync.isPending || Boolean(activeRun);
-  const syncError = sync.error
-    ? extractProxyErrorMessage(sync.error)
-    : !busy && latestRun?.status === "failed"
-      ? latestRun.error || labels.failed
+  const resultRun = manualRun ?? (latestRun?.status === "failed" ? latestRun : undefined);
+  const busy = manualSync?.status === "pending" || sync.isPending || Boolean(activeRun);
+  const syncError = manualSync?.error
+    ? extractProxyErrorMessage(manualSync.error)
+    : resultRun?.status === "failed"
+      ? resultRun.error || labels.failed
       : null;
+  const syncSuccess =
+    resultRun?.status === "succeeded"
+      ? resultRun.model_count == null
+        ? labels.succeeded
+        : labels.syncResult(resultRun.model_count)
+      : "";
+  const syncProgress = activeRun ? labels[activeRun.status] : labels.syncSubmitting;
+  const syncFeedback = busy ? syncProgress : syncError ?? syncSuccess;
   const onSaved = () => {
     setModelEditor(null);
     void queryClient.invalidateQueries({ queryKey: providerCatalogKey });
@@ -161,16 +185,12 @@ function ProviderDetails({
                 {labels.syncNow}
               </Button>
             </div>
-            {busy && (
-              <p role="status" className="text-sm text-muted-foreground">
-                {activeRun ? labels[activeRun.status] : labels.syncSubmitting}
-              </p>
-            )}
-            {syncError && (
-              <p role="alert" className="wrap-anywhere text-sm text-destructive">
-                {syncError}
-              </p>
-            )}
+            <p
+              role="status"
+              className={`wrap-anywhere text-sm empty:sr-only ${!busy && syncError ? "text-destructive" : "text-muted-foreground"}`}
+            >
+              {syncFeedback}
+            </p>
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -218,13 +238,19 @@ function ProviderDetails({
                         <TooltipTrigger
                           type="button"
                           aria-label={labels.upstreamHelpLabel}
+                          aria-describedby={upstreamHelpId}
                           className="inline-flex size-6 cursor-help items-center justify-center rounded-sm text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
                           <Info aria-hidden="true" className="size-4" />
                         </TooltipTrigger>
-                        <TooltipContent side="bottom">{labels.upstreamHelp}</TooltipContent>
+                        <TooltipContent side="bottom" aria-hidden="true">
+                          {labels.upstreamHelp}
+                        </TooltipContent>
                       </Tooltip>
                     </TooltipProvider>
+                    <span id={upstreamHelpId} hidden>
+                      {labels.upstreamHelp}
+                    </span>
                   </span>
                 </TableHead>
               </TableRow>
@@ -331,9 +357,13 @@ function ProviderDetails({
 export default function ProviderManagementPanel({
   language,
   userId,
+  selectedId,
+  onSelect,
 }: {
   language: Language;
   userId: string | null | undefined;
+  selectedId: string | undefined;
+  onSelect: (id: string) => void;
 }) {
   const labels = managementCopy[language];
   const { data: fields } = useProviderFields();
@@ -343,14 +373,13 @@ export default function ProviderManagementPanel({
     queryKey: [...providerCatalogKey, "providers", userId],
     queryFn: ({ signal }) => listProviders(signal),
   });
-  const [selectedId, select] = useState<string>();
   const [editor, setEditor] = useState<{ mode: "new" | "edit"; opener: HTMLElement } | null>(null);
   const profilesDenied = isAccessDenied(profiles.error);
   const availableProfiles = profilesDenied ? undefined : profiles.data;
   const selected = availableProfiles?.find(({ id }) => id === selectedId) ?? availableProfiles?.[0];
 
   function onSaved(id: string) {
-    select(id);
+    onSelect(id);
     setEditor(null);
     void queryClient.invalidateQueries({ queryKey: providerCatalogKey });
     toast.success(labels.saved);
@@ -371,7 +400,7 @@ export default function ProviderManagementPanel({
                 value={selected?.id ?? ""}
                 disabled={!availableProfiles?.length}
                 onChange={(event) => {
-                  select(event.target.value);
+                  onSelect(event.target.value);
                   setEditor(null);
                 }}
               >

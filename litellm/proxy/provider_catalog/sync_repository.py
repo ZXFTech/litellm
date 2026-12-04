@@ -157,7 +157,7 @@ WHERE id = $1 AND lease_token = $2 AND status = 'running' AND lease_expires_at >
 
 _MARK_ABSENT: Final = """
 UPDATE "LiteLLM_ProviderCatalogModel" AS model SET upstream_present = FALSE
-WHERE provider_id = $1 AND upstream_present = TRUE
+WHERE provider_id = $1 AND upstream_present IS DISTINCT FROM FALSE
 AND NOT EXISTS (
     SELECT 1 FROM jsonb_array_elements($2::jsonb) AS item WHERE item->>'id' = model.model_id
 )

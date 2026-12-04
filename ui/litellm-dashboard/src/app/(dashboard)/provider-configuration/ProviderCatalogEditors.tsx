@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import {
@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
@@ -98,7 +98,12 @@ export function ProviderEditor({
   const [profile] = useState(initialProfile);
   const id = useRef(profile?.id);
   const [provider, setProvider] = useState(profile?.provider ?? "");
+  const [credential, setCredential] = useState(profile?.credential_name ?? "");
+  const [interval, setInterval] = useState(
+    profile?.credential_name ? profile.sync_interval_minutes?.toString() ?? "" : "",
+  );
   const [sourceChange, setSourceChange] = useState<SaveProvider | null>(null);
+  const scheduleHelpId = useId();
   const providerField = useRef<HTMLSelectElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const cancelSourceChange = useRef<HTMLButtonElement>(null);
@@ -125,8 +130,8 @@ export function ProviderEditor({
       provider,
       name: value(data, "name"),
       api_base: nullable(data, "api_base"),
-      credential_name: String(data.get("credential_name") ?? "") || null,
-      sync_interval_minutes: Number(value(data, "sync_interval_minutes")) || null,
+      credential_name: credential || null,
+      sync_interval_minutes: credential && interval ? Number(interval) : null,
       version: profile?.version ?? 0,
     };
     if (
@@ -167,7 +172,10 @@ export function ProviderEditor({
                   value={provider}
                   disabled={Boolean(profile)}
                   required
-                  onChange={(event) => setProvider(event.target.value)}
+                  onChange={(event) => {
+                    setProvider(event.target.value);
+                    setCredential("");
+                  }}
                 >
                   <NativeSelectOption value="" disabled>
                     {labels.select}
@@ -193,11 +201,12 @@ export function ProviderEditor({
             <EditorField label={labels.credential}>
               {(fieldId) => (
                 <NativeSelect
-                  key={provider}
                   id={fieldId}
                   className="w-full"
                   name="credential_name"
-                  defaultValue={profile?.credential_name ?? ""}
+                  value={credential}
+                  aria-describedby={credential ? undefined : scheduleHelpId}
+                  onChange={(event) => setCredential(event.target.value)}
                 >
                   <NativeSelectOption value="">{labels.noCredential}</NativeSelectOption>
                   {profile?.credential_name &&
@@ -214,16 +223,24 @@ export function ProviderEditor({
             </EditorField>
             <EditorField label={labels.interval}>
               {(fieldId) => (
-                <Input
-                  id={fieldId}
-                  name="sync_interval_minutes"
-                  type="number"
-                  min="1"
-                  max="525600"
-                  step="1"
-                  placeholder={labels.disabled}
-                  defaultValue={profile?.sync_interval_minutes ?? ""}
-                />
+                <>
+                  <Input
+                    id={fieldId}
+                    name="sync_interval_minutes"
+                    type="number"
+                    min="1"
+                    max="525600"
+                    step="1"
+                    placeholder={labels.disabled}
+                    disabled={!credential}
+                    aria-describedby={credential ? undefined : scheduleHelpId}
+                    value={credential ? interval : ""}
+                    onChange={(event) => setInterval(event.target.value)}
+                  />
+                  {!credential && (
+                    <FieldDescription id={scheduleHelpId}>{labels.scheduleRequiresCredential}</FieldDescription>
+                  )}
+                </>
               )}
             </EditorField>
           </div>
@@ -304,12 +321,18 @@ export function CatalogModelEditor({
   onCancel: () => void;
   onSaved: () => void;
 }) {
-  const [invalid, setInvalid] = useState<"capabilities" | "parameters" | null>(null);
+  const [invalid, setInvalid] = useState<{ capabilities: boolean; parameters: boolean } | null>(null);
+  const capabilitiesField = useRef<HTMLTextAreaElement>(null);
+  const parametersField = useRef<HTMLTextAreaElement>(null);
   const mutation = useMutation({
     mutationFn: ({ modelId, body }: { modelId: string; body: SaveCatalogModel }) =>
       saveCatalogModel(providerId, modelId, body),
     onSuccess: onSaved,
   });
+
+  useEffect(() => {
+    if (invalid) (invalid.capabilities ? capabilitiesField : parametersField).current?.focus();
+  }, [invalid]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -317,7 +340,7 @@ export function CatalogModelEditor({
     const capabilities = capabilitiesSchema.safeParse(parseJson(value(data, "capabilities")));
     const parameters = parametersSchema.safeParse(parseJson(value(data, "parameters")));
     if (!capabilities.success || !parameters.success) {
-      setInvalid(capabilities.success ? "parameters" : "capabilities");
+      setInvalid({ capabilities: !capabilities.success, parameters: !parameters.success });
       return;
     }
     setInvalid(null);
@@ -391,16 +414,17 @@ export function CatalogModelEditor({
                 <>
                   <Textarea
                     id={id}
+                    ref={field === "capabilities" ? capabilitiesField : parametersField}
                     name={field}
                     className="font-mono"
                     defaultValue={JSON.stringify(model?.[field] ?? {}, null, 2)}
-                    aria-invalid={invalid === field}
-                    aria-describedby={invalid === field ? `${id}-error` : undefined}
+                    aria-invalid={invalid?.[field]}
+                    aria-describedby={invalid?.[field] ? `${id}-error` : undefined}
                   />
-                  {invalid === field && (
-                    <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+                  {invalid?.[field] && (
+                    <FieldError id={`${id}-error`} role={undefined}>
                       {field === "capabilities" ? labels.invalidCapabilities : labels.invalidJson}
-                    </p>
+                    </FieldError>
                   )}
                 </>
               )}

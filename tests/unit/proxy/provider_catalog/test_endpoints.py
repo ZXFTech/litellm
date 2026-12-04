@@ -126,3 +126,37 @@ def test_provider_profile_with_api_base_passes_proxy_request_checks() -> None:
 
     assert response.status_code == 200
     assert response.json()["api_base"] == profile["api_base"]
+
+
+def test_provider_cannot_save_a_sync_interval_without_a_credential() -> None:
+    route: Final = "/provider-catalog/providers/sample"
+    profile: Final = {"provider": "openai_compatible", "name": "Sample", "sync_interval_minutes": 30}
+    scheduled: Final = {**profile, "credential_name": "sample-credential"}
+    with _client(LitellmUserRoles.PROXY_ADMIN, ({"id": "sample", **scheduled, "version": 1},)) as client:
+        rejected: Final = client.put(route, json={"profile": profile})
+        saved: Final = client.put(route, json={"profile": scheduled})
+
+    assert rejected.status_code == 422
+    assert "credential" in rejected.json()["detail"]
+    assert saved.status_code == 200
+    assert saved.json()["sync_interval_minutes"] == scheduled["sync_interval_minutes"]
+
+
+def test_a_legacy_provider_without_a_credential_has_no_active_schedule() -> None:
+    legacy: Final = {
+        "id": "legacy",
+        "provider": "openai_compatible",
+        "name": "Legacy",
+        "sync_interval_minutes": 30,
+        "next_sync_at": "2026-01-01T00:00:00Z",
+        "version": 3,
+    }
+    scheduled: Final = {**legacy, "id": "scheduled", "name": "Scheduled", "credential_name": "sample-credential"}
+    with _client(LitellmUserRoles.PROXY_ADMIN, (legacy, scheduled)) as client:
+        response: Final = client.get("/provider-catalog/providers")
+
+    assert response.status_code == 200
+    assert response.json()["data"] == [
+        {**legacy, "api_base": None, "credential_name": None, "sync_interval_minutes": None, "next_sync_at": None},
+        {**scheduled, "api_base": None},
+    ]

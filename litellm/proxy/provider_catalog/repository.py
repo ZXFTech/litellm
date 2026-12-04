@@ -157,7 +157,15 @@ class ProviderCatalogRepository:
 
     async def list_providers(self) -> ProviderProfiles:
         rows: Final = await self.database.query_raw('SELECT * FROM "LiteLLM_ProviderCatalog" ORDER BY name, id')
-        return ProviderProfiles(data=_PROFILES.validate_python(rows))
+        profiles: Final = _PROFILES.validate_python(rows)
+        return ProviderProfiles(
+            data=tuple(
+                profile
+                if profile.credential_name is not None
+                else profile.model_copy(update={"sync_interval_minutes": None, "next_sync_at": None})
+                for profile in profiles
+            )
+        )
 
     async def save_provider(self, provider_id: str, body: ProviderWrite) -> ProviderProfile | None:
         parameters: Final = (

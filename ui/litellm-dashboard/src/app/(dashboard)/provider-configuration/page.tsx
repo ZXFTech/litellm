@@ -305,6 +305,7 @@ export default function ProviderConfigurationPage() {
   });
   const [provider, setProvider] = useState("");
   const [modelId, setModelId] = useState("");
+  const [managedProviderId, setManagedProviderId] = useState<string>();
   const [view, setView] = useState<View>("parameters");
   const { locale: language } = useAppLocale();
   const labels = copy[language];
@@ -432,7 +433,12 @@ export default function ProviderConfigurationPage() {
         )}
         {canManageProviders && (
           <TabsContent value={MANAGEMENT_TAB} className="pt-4">
-            <ProviderManagementPanel language={language} userId={userId} />
+            <ProviderManagementPanel
+              language={language}
+              userId={userId}
+              selectedId={managedProviderId}
+              onSelect={setManagedProviderId}
+            />
           </TabsContent>
         )}
       </Tabs>

@@ -20,6 +20,15 @@ const managedProvider = {
   next_sync_at: null,
   version: 1,
 } satisfies ProviderProfile;
+const secondProvider = {
+  ...managedProvider,
+  id: "minimax-source",
+  provider: "minimax",
+  name: "MiniMax source",
+  api_base: null,
+  credential_name: null,
+  sync_interval_minutes: null,
+} satisfies ProviderProfile;
 const managedModel = {
   id: "deepseek-fixture",
   name: "DeepSeek Fixture Model",
@@ -52,6 +61,7 @@ const queuedRun = {
   trigger: "manual",
   model_count: null,
 } satisfies SyncRun;
+let completedManualRun: SyncRun | null;
 
 vi.mock("@/app/(dashboard)/hooks/useAuthorized", () => ({
   default: () => ({ accessToken: "test-token", userId: "operator", userRole: "Admin", isViewOnly: session.isViewOnly }),
@@ -63,6 +73,7 @@ beforeEach(() => {
   session.isViewOnly = false;
   catalogModelWrite.mockClear();
   catalogProviderWrite.mockClear();
+  completedManualRun = null;
   let providerProfile: ProviderProfile = managedProvider;
   let managedModels = [managedModel];
   let syncRuns: SyncRun[] = [completedRun];
@@ -97,7 +108,7 @@ beforeEach(() => {
           credentials: [{ credential_name: "saved-deepseek", credential_info: { custom_llm_provider: "deepseek" } }],
         });
       case "/provider-catalog/providers":
-        return Response.json({ data: [providerProfile] });
+        return Response.json({ data: [providerProfile, secondProvider] });
       case "/provider-catalog/providers/deepseek-source": {
         if (!(input instanceof Request) || input.method !== "PUT") return new Response(null, { status: 404 });
         const body: { profile: SaveProvider } = await input.json();
@@ -113,6 +124,10 @@ beforeEach(() => {
             { ...managedModel, id: "unverified-fixture", upstream_present: null, input_modalities: null },
           ],
         });
+      case "/provider-catalog/providers/minimax-source/models":
+        return Response.json({ data: [{ ...managedModel, id: "minimax-fixture", name: "MiniMax Fixture Model" }] });
+      case "/provider-catalog/providers/minimax-source/sync":
+        return Response.json({ data: [] });
       case "/provider-catalog/providers/deepseek-source/models/deepseek-fixture": {
         if (!(input instanceof Request) || input.method !== "PUT") return new Response(null, { status: 404 });
         const body = await input.json();
@@ -126,7 +141,11 @@ beforeEach(() => {
           syncRuns = [queuedRun, completedRun];
           return Response.json(queuedRun);
         }
-        return Response.json({ data: syncRuns });
+        return Response.json({
+          data: completedManualRun
+            ? [completedManualRun, ...syncRuns.filter((run) => run.id !== queuedRun.id)]
+            : syncRuns,
+        });
       case "/provider-catalog/models":
         return Response.json({
           data:
@@ -313,6 +332,9 @@ it("shows the provider catalog status and model modalities in Chinese", async ()
   await user.click(screen.getByRole("radio", { name: "中文" }));
   const models = within(await screen.findByRole("table", { name: "模型" }));
   expect(models.getByRole("columnheader", { name: "供应商目录" })).toBeVisible();
+  expect(models.getByRole("button", { name: "供应商目录状态说明" })).toHaveAccessibleDescription(
+    "根据最近一次成功同步的供应商模型列表显示。",
+  );
 
   const listed = within(models.getByRole("row", { name: /deepseek-fixture/ }));
   expect(listed.getByRole("cell", { name: "已列出" })).toBeVisible();
@@ -341,6 +363,7 @@ it("saves a changed API Base only after confirmation and keeps the draft when ca
 
   const confirmation = within(await screen.findByRole("alertdialog", { name: "Change sync source?" }));
   expect(confirmation.getByText(/models imported only from the old source/)).toBeVisible();
+  expect(confirmation.getByText(/names and modalities inherited from the old source are cleared/i)).toBeVisible();
   expect(catalogProviderWrite).not.toHaveBeenCalled();
   await user.click(confirmation.getByRole("button", { name: "Cancel" }));
   expect(await editor.findByRole("textbox", { name: "API Base" })).toHaveValue(apiBase);
@@ -375,7 +398,65 @@ it("saves a display name change without confirmation when the sync source is equ
   });
 });
 
-it("shows a queued sync at the control while keeping the catalog and previous results visible", async () => {
+it("keeps scheduling disabled until a sync credential is selected", async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "provider-management" } });
+  await user.click(await screen.findByRole("button", { name: "Edit provider" }));
+  const editor = within(await screen.findByRole("dialog", { name: "Edit provider" }));
+  const credential = editor.getByRole("combobox", { name: "Sync credential" });
+  const interval = editor.getByRole("spinbutton", { name: "Sync interval (minutes)" });
+  expect(interval).toHaveValue(120);
+
+  await user.selectOptions(credential, "");
+  expect(interval).toBeDisabled();
+  expect(credential).toHaveAccessibleDescription("Select a sync credential to schedule updates");
+  await user.selectOptions(credential, "saved-deepseek");
+  expect(interval).toBeEnabled();
+  expect(interval).toHaveValue(120);
+
+  await user.selectOptions(credential, "");
+  await user.click(editor.getByRole("button", { name: "Save" }));
+  const confirmation = within(await screen.findByRole("alertdialog", { name: "Change sync source?" }));
+  await user.click(confirmation.getByRole("button", { name: "Confirm change" }));
+  await waitFor(() =>
+    expect(catalogProviderWrite).toHaveBeenCalledExactlyOnceWith({
+      profile: expect.objectContaining({ credential_name: null, sync_interval_minutes: null }),
+    }),
+  );
+});
+
+it("returns to the selected supplier and its own catalog after switching tabs", async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "provider-management" } });
+  const selector = await screen.findByRole("combobox", { name: "Providers" });
+  await user.selectOptions(selector, await screen.findByRole("option", { name: "MiniMax source" }));
+  expect(await screen.findByRole("button", { name: "minimax-fixture" })).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Add Model" }));
+  expect(await screen.findByRole("tabpanel", { name: "Add Model" })).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Provider Management" }));
+
+  expect(await screen.findByRole("combobox", { name: "Providers" })).toHaveValue(secondProvider.id);
+  expect(await screen.findByRole("button", { name: "minimax-fixture" })).toBeVisible();
+});
+
+it("marks both invalid JSON fields and focuses the first error without saving", async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "provider-management" } });
+  await user.click(await screen.findByRole("button", { name: "deepseek-fixture" }));
+  const editor = within(await screen.findByRole("dialog", { name: "Edit model" }));
+  const capabilities = editor.getByRole("textbox", { name: "Capabilities (JSON)" });
+  const parameters = editor.getByRole("textbox", { name: "Parameters (JSON)" });
+  fireEvent.change(capabilities, { target: { value: "{" } });
+  fireEvent.change(parameters, { target: { value: "[" } });
+  await user.click(editor.getByRole("button", { name: "Save" }));
+
+  expect(capabilities).toHaveFocus();
+  expect(capabilities).toHaveAccessibleDescription("Enter a JSON object with true or false values");
+  expect(parameters).toHaveAccessibleDescription("Enter a JSON object");
+  expect(catalogModelWrite).not.toHaveBeenCalled();
+});
+
+it("announces the manual run's queue and completion while retaining the catalog and previous runs", async () => {
   const user = userEvent.setup();
   renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "provider-management" } });
   const panel = within(await screen.findByRole("tabpanel", { name: "Provider Management" }));
@@ -390,6 +471,11 @@ it("shows a queued sync at the control while keeping the catalog and previous re
   expect(panel.getByRole("button", { name: "deepseek-fixture" })).toBeVisible();
   expect(history.getByRole("cell", { name: "Queued" })).toBeVisible();
   expect(history.getByRole("cell", { name: "1 model synced" })).toBeVisible();
+
+  completedManualRun = { ...completedRun, id: queuedRun.id, trigger: "manual", model_count: 2 };
+  await waitFor(() => expect(panel.getByRole("status")).toHaveTextContent("2 models synced"), { timeout: 4000 });
+  expect(syncButton).toBeEnabled();
+  expect(history.getByRole("cell", { name: "2 models synced" })).toBeVisible();
 });
 
 it("keeps a view-only admin on model parameters when opening the API key tab URL", () => {

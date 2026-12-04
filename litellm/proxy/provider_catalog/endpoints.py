@@ -61,6 +61,8 @@ async def save_catalog_provider(
     repository: CatalogRepository,
 ) -> ProviderProfile:
     """Create or replace a provider profile using its current version."""
+    if profile.sync_interval_minutes is not None and profile.credential_name is None:
+        raise HTTPException(status_code=422, detail="A sync credential is required for scheduled synchronization.")
     provider: Final = await repository.save_provider(provider_id, profile)
     if provider is None:
         raise HTTPException(status_code=409, detail="The provider has changed. Refresh and try again.")
