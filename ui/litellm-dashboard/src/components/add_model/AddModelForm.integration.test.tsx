@@ -16,9 +16,21 @@ import { Providers } from "../provider_info_helpers";
 import { projectMountedValues, useMountRegistry, type MountedFormValues } from "../common_components/MountedFormField";
 import { useForm } from "react-hook-form";
 import AddModelForm from "./AddModelForm";
+import CredentialModal from "../model_add/CredentialModal";
 import { EMPTY_DECISION_CATALOG } from "@/lib/decisionModels";
 import { handleAddModelSubmit } from "./handle_add_model_submit";
 import { toast } from "@/lib/toast";
+
+const miniMaxProviderMetadata = vi.hoisted(() => ({
+  provider: "MiniMax",
+  provider_display_name: "MiniMax",
+  litellm_provider: "minimax",
+  default_model_placeholder: "test-model",
+  credential_fields: [
+    { key: "api_key", label: "MiniMax API Key", field_type: "password", required: true },
+    { key: "api_base", label: "API Base", field_type: "text" },
+  ],
+}));
 
 vi.mock("../molecules/models/ProviderLogo", () => ({
   ProviderLogo: ({ provider, className }: { provider: string; className?: string }) => (
@@ -87,6 +99,7 @@ vi.mock("../networking", async () => {
           { key: "api_key", label: "Delegated Access Token", field_type: "password" },
         ],
       },
+      miniMaxProviderMetadata,
       {
         provider: "GITHUB_COPILOT",
         provider_display_name: "Github Copilot",
@@ -142,6 +155,7 @@ vi.mock("@/app/(dashboard)/hooks/providers/useProviderFields", () => ({
           { key: "api_key", label: "Delegated Access Token", field_type: "password" },
         ],
       },
+      miniMaxProviderMetadata,
       {
         provider: "GITHUB_COPILOT",
         provider_display_name: "Github Copilot",
@@ -310,6 +324,52 @@ describe("AddModelForm", () => {
     renderWithProviders(<AddModelForm {...props} />);
 
     expect(await screen.findByRole("heading", { name: "Add Model" })).toBeInTheDocument();
+  });
+
+  it("uses the provider default for inline MiniMax models while preserving explicit bases on credentials and Azure", async () => {
+    const mockUseAuthorized = vi.mocked(await import("@/app/(dashboard)/hooks/useAuthorized"));
+    mockUseAuthorized.default.mockReturnValue(mockAuthorizedUser("proxy_admin", "user-1", true));
+    vi.mocked(modelCreateCall).mockClear();
+    const props = createTestProps();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const { rerender } = renderWithProviders(<AddModelForm {...props} selectedProvider={Providers.Azure} />);
+
+    await pickProvider(user, /Azure/);
+    const azureBase = "https://azure.example.test";
+    fireEvent.change(screen.getByLabelText(/API Base/), { target: { value: azureBase } });
+    expect(props.mountedValues()).toHaveProperty("api_base", azureBase);
+
+    await pickProvider(user, /MiniMax/);
+    rerender(<AddModelForm {...props} selectedProvider={Providers.MiniMax} providerModels={["test-model"]} />);
+    expect(screen.queryByLabelText(/API Base/)).not.toBeInTheDocument();
+    fillApiKey("MiniMax API Key");
+    await pickModel(user, "test-model");
+    props.handleOk.mockImplementation(async () => {
+      const result = await handleAddModelSubmit(props.mountedValues(), "test-access-token", null);
+      return result.status === "complete";
+    });
+    await user.click(screen.getByRole("button", { name: "Add Model" }));
+    await waitFor(() => expect(modelCreateCall).toHaveBeenCalledOnce());
+    const payload = vi.mocked(modelCreateCall).mock.calls[0][1].litellm_params;
+    expect(payload).toMatchObject({ custom_llm_provider: "minimax", api_key: "sk-test" });
+    expect(payload).not.toHaveProperty("api_base");
+
+    const onSubmit = vi.fn();
+    rerender(
+      <CredentialModal open mode="add" initialProvider={Providers.MiniMax} onCancel={vi.fn()} onSubmit={onSubmit} />,
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    const credentialBase = "https://minimax.example.test/v1";
+    fireEvent.change(dialog.getByLabelText("Credential Name:"), { target: { value: "minimax-test" } });
+    fireEvent.change(dialog.getByLabelText(/API Base/), { target: { value: credentialBase } });
+    fireEvent.change(dialog.getByLabelText(/MiniMax API Key/), { target: { value: "sk-test" } });
+    await user.click(dialog.getByRole("button", { name: "Add Credential" }));
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ credential_values: { api_base: credentialBase, api_key: "sk-test" } }),
+        [],
+      ),
+    );
   });
 
   it("should show proxy admin only (not team admin) - should not see Select Team dropdown unless switch is toggled", async () => {

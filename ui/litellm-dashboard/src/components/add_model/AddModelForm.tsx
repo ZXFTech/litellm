@@ -30,7 +30,7 @@ import CredentialModal from "../model_add/CredentialModal";
 import { federatedProviderOf } from "../model_add/credential_federation";
 import { buildCredential, type CredentialSubmission } from "../model_add/credential_form_helpers";
 import { ProviderLogo } from "../molecules/models/ProviderLogo";
-import { resolveLitellmProviderSlug } from "../provider_info_helpers";
+import { Providers, resolveLitellmProviderSlug } from "../provider_info_helpers";
 import AccessGroupTagsCombobox from "./AccessGroupTagsCombobox";
 import AdvancedSettings from "./advanced_settings";
 import ConditionalPublicModelName from "./conditional_public_model_name";
@@ -296,9 +296,16 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
   const pickedLitellmProvider = sortedProviderMetadata.find(
     (providerInfo) => providerInfo.provider === pickedProvider,
   )?.litellm_provider;
+  const hiddenInlineFieldKeys = [
+    ...(hideInlineApiKey ? ["api_key"] : []),
+    ...(selectedProvider === Providers.MiniMax ? ["api_base"] : []),
+  ];
   const catalogScope = {
     provider: pickedLitellmProvider ?? "",
-    api_base: !selectedCredentialName && typeof apiBase === "string" ? apiBase.trim() || undefined : undefined,
+    api_base:
+      !selectedCredentialName && pickedProvider !== Providers.MiniMax && typeof apiBase === "string"
+        ? apiBase.trim() || undefined
+        : undefined,
     credential_name: selectedCredentialName ?? undefined,
   };
   const { data: catalogModels } = useQuery({
@@ -594,7 +601,7 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                     <>
                       <ProviderSpecificFields
                         selectedProvider={selectedProvider}
-                        hiddenFieldKeys={hideInlineApiKey ? ["api_key"] : undefined}
+                        hiddenFieldKeys={hiddenInlineFieldKeys.length > 0 ? hiddenInlineFieldKeys : undefined}
                         context="model"
                         onAuthTypeChange={setSelectedAuthTypeId}
                         onCreateCredential={canCreateCredential ? openCredentialModal : undefined}
