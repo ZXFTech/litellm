@@ -1,10 +1,22 @@
 import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { renderWithProviders, screen, testQueryClient, waitFor, within } from "../../../../tests/test-utils";
+import { fireEvent, renderWithProviders, screen, testQueryClient, waitFor, within } from "../../../../tests/test-utils";
 import ProviderConfigurationPage from "./page";
 
 const session = vi.hoisted(() => ({ isViewOnly: false }));
+const catalogModelWrite = vi.fn();
+const managedModel = {
+  id: "deepseek-fixture",
+  name: "DeepSeek Fixture Model",
+  mode: "chat",
+  input_modalities: ["text", "image"],
+  output_modalities: ["text"],
+  capabilities: { supports_vision: true },
+  parameters: { temperature: { default: 1 } },
+  upstream_present: true,
+  version: 1,
+};
 
 vi.mock("@/app/(dashboard)/hooks/useAuthorized", () => ({
   default: () => ({ accessToken: "test-token", userId: "operator", userRole: "Admin", isViewOnly: session.isViewOnly }),
@@ -14,6 +26,8 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/ui/provider-configurati
 
 beforeEach(() => {
   session.isViewOnly = false;
+  catalogModelWrite.mockClear();
+  let managedModels = [managedModel];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
     switch (url.pathname) {
@@ -44,6 +58,48 @@ beforeEach(() => {
         return Response.json({
           credentials: [{ credential_name: "saved-deepseek", credential_info: { custom_llm_provider: "deepseek" } }],
         });
+      case "/provider-catalog/providers":
+        return Response.json({
+          data: [
+            {
+              id: "deepseek-source",
+              provider: "deepseek",
+              name: "DeepSeek source",
+              api_base: "https://api.deepseek.com/v1",
+              credential_name: "saved-deepseek",
+              sync_interval_minutes: 120,
+              next_sync_at: null,
+              version: 1,
+            },
+          ],
+        });
+      case "/provider-catalog/providers/deepseek-source/models":
+        return Response.json({ data: managedModels });
+      case "/provider-catalog/providers/deepseek-source/models/deepseek-fixture": {
+        if (!(input instanceof Request) || input.method !== "PUT") return new Response(null, { status: 404 });
+        const body = await input.json();
+        catalogModelWrite(body);
+        const saved = { ...managedModel, ...body, version: managedModel.version + 1 };
+        managedModels = [saved];
+        return Response.json(saved);
+      }
+      case "/provider-catalog/providers/deepseek-source/sync":
+        return Response.json({ data: [] });
+      case "/provider-catalog/models":
+        return Response.json({
+          data:
+            url.searchParams.get("provider") === "deepseek"
+              ? [
+                  {
+                    id: managedModel.id,
+                    name: managedModel.name,
+                    input_modalities: managedModel.input_modalities,
+                    output_modalities: ["image"],
+                  },
+                  { id: "catalog-only", name: "Catalog only", input_modalities: null, output_modalities: null },
+                ]
+              : [],
+        });
       case "/credentials/model-discovery":
         if (url.searchParams.get("credential_name") !== "saved-deepseek") return new Response(null, { status: 404 });
         return Response.json({
@@ -51,7 +107,7 @@ beforeEach(() => {
             {
               id: "deepseek-fixture",
               name: "DeepSeek Fixture Model",
-              input_modalities: ["text", "image"],
+              input_modalities: null,
               output_modalities: ["text"],
             },
           ],
@@ -147,7 +203,7 @@ it("opens the complete Add Model form by keyboard and preserves the selected mod
   await waitFor(() => expect(onUrlUpdate.mock.lastCall?.[0].searchParams.toString()).toBe(""));
 });
 
-it("fetches the selected credential's model list and shows the selected model's modalities", async () => {
+it("enriches model modalities without adding models missing from the credential's live list", async () => {
   const user = userEvent.setup();
   renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "api-key-management" } });
   const form = within(await screen.findByRole("tabpanel", { name: "api key 管理" }));
@@ -163,6 +219,7 @@ it("fetches the selected credential's model list and shows the selected model's 
   await user.click(form.getByRole("combobox", { name: "Select models" }));
   const option = await screen.findByRole("option", { name: /^deepseek-fixture/ });
   expect(option).toHaveTextContent("DeepSeek Fixture Model");
+  expect(screen.queryByRole("option", { name: /^catalog-only/ })).not.toBeInTheDocument();
   await user.click(option);
   await user.keyboard("{Escape}");
 
@@ -173,6 +230,27 @@ it("fetches the selected credential's model list and shows the selected model's 
   expect(row.getByRole("cell", { name: /^text$/i })).toBeVisible();
 });
 
+it("shows persisted catalog details and saves only the changed model value", async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "provider-management" } });
+  const panel = within(await screen.findByRole("tabpanel", { name: "Provider Management" }));
+  expect(await panel.findByRole("option", { name: "DeepSeek source" })).toBeVisible();
+  expect(panel.getByText("saved-deepseek")).toBeVisible();
+
+  await user.click(await panel.findByRole("button", { name: "deepseek-fixture" }));
+  const editor = within(await screen.findByRole("dialog", { name: "Edit model" }));
+  const name = editor.getByRole("textbox", { name: "Model name" });
+  expect(name).toHaveValue(managedModel.name);
+  expect(editor.getByRole("textbox", { name: "Capabilities (JSON)" })).toHaveValue(
+    JSON.stringify(managedModel.capabilities, null, 2),
+  );
+  fireEvent.change(name, { target: { value: "Updated model display name" } });
+  await user.click(editor.getByRole("button", { name: "Save" }));
+
+  expect(await panel.findByText("Updated model display name")).toBeVisible();
+  expect(catalogModelWrite).toHaveBeenCalledWith({ version: 1, name: "Updated model display name" });
+});
+
 it("keeps a view-only admin on model parameters when opening the API key tab URL", () => {
   session.isViewOnly = true;
   renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "api-key-management" } });
@@ -180,4 +258,5 @@ it("keeps a view-only admin on model parameters when opening the API key tab URL
   expect(screen.getByRole("tab", { name: "Model Parameters" })).toHaveAttribute("aria-selected", "true");
   expect(screen.queryByRole("tab", { name: "api key 管理" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Add Model" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: "Provider Management" })).not.toBeInTheDocument();
 });

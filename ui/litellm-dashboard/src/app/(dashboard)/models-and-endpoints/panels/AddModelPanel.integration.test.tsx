@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from "react";
-import { act, fireEvent, renderWithProviders, screen, waitFor, within } from "../../../../../tests/test-utils";
+import { act, fireEvent, renderWithProviders, screen, testQueryClient, waitFor, within } from "../../../../../tests/test-utils";
 import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CredentialItem } from "@/components/networking";
+import { providerCatalogKey } from "@/lib/providerCatalog";
 import AddModelPanel from "./AddModelPanel";
 
 const modelCreateCall = vi.fn();
@@ -214,6 +215,34 @@ describe("AddModelPanel submit payload contract", () => {
         model: "fixture-openai",
       },
     });
+  });
+
+  it("submits a catalog model with an inline API key and no saved credential", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
+      if (url.pathname !== "/provider-catalog/models" || url.searchParams.get("provider") !== "openai") {
+        throw new Error(`Unexpected request to ${url.pathname}`);
+      }
+      return Response.json({
+        data: [{ id: "catalog-model", name: "Catalog model", input_modalities: ["text"], output_modalities: ["text"] }],
+      });
+    });
+    try {
+      const { user, submit } = await setup("provider=openai");
+      fireEvent.change(await screen.findByLabelText("API Key"), { target: { value: "inline-test-key" } });
+      await user.click(await screen.findByRole("combobox", { name: "Select models" }));
+      await user.click(await screen.findByRole("option", { name: /^catalog-model/ }));
+      await user.keyboard("{Escape}");
+      await submit();
+
+      expect(lastCreatedModel()).toMatchObject({
+        model_name: "catalog-model",
+        litellm_params: { custom_llm_provider: "openai", model: "catalog-model", api_key: "inline-test-key" },
+      });
+    } finally {
+      testQueryClient.removeQueries({ queryKey: providerCatalogKey });
+      fetch.mockRestore();
+    }
   });
 
   it("clears an incompatible credential and model when changing providers", async () => {

@@ -1,4 +1,6 @@
 import ast
+import re
+import shutil
 from functools import reduce
 from importlib.metadata import version
 from itertools import chain
@@ -10,6 +12,8 @@ from typing import Final
 
 LITELLM_VERSION: Final = "1.111.1"
 MODEL_DISCOVERY_SOURCE: Final = Path("/tmp/model-discovery-source")
+PROVIDER_CATALOG_SOURCE: Final = Path("/tmp/provider-catalog-source")
+PROVIDER_CATALOG_PRISMA: Final = Path("/tmp/provider-catalog-prisma")
 CREDENTIAL_ENDPOINTS: Final = "credential_endpoints/endpoints.py"
 CREDENTIAL_HYDRATION: Final = "common_utils/credential_hydration.py"
 MODEL_DISCOVERY: Final = "credential_endpoints/model_discovery.py"
@@ -50,6 +54,29 @@ def pricing_replacements(name: str, note: str, additional_fields: tuple[str, ...
 
 PRICING_REPLACEMENTS: Final = tuple(chain.from_iterable(pricing_replacements(*fields) for fields in PRICING_FIELDS))
 REPLACEMENTS: Final = MappingProxyType({
+    "proxy/_types.py": (
+        ('    info_routes = [\n', '    info_routes = [\n        "/provider-catalog/models",\n'),
+    ),
+    "proxy/proxy_server.py": (
+        (
+            "from litellm.proxy.credential_endpoints.endpoints import router as credential_router\n",
+            "from litellm.proxy.credential_endpoints.endpoints import router as credential_router\n"
+            "from litellm.proxy.provider_catalog.endpoints import router as provider_catalog_router\n"
+            "from litellm.proxy.provider_catalog.scheduler import register_provider_catalog_scheduler\n"
+            "from litellm.proxy.provider_catalog.sync_endpoints import provider_catalog_sync_router\n",
+        ),
+        (
+            "        attach_job_timing_logger(scheduler)\n",
+            "        register_provider_catalog_scheduler(scheduler=scheduler, prisma_client=prisma_client)\n"
+            "        attach_job_timing_logger(scheduler)\n",
+        ),
+        (
+            "app.include_router(credential_router)\n",
+            "app.include_router(credential_router)\n"
+            "app.include_router(provider_catalog_router)\n"
+            "app.include_router(provider_catalog_sync_router)\n",
+        ),
+    ),
     "litellm_core_utils/llm_cost_calc/utils.py": ((
         "        resolved_n: Final = n if n is not None else "
         "(len(completion_response.data) if completion_response.data else 0)\n",
@@ -175,6 +202,24 @@ def model_discovery_overlays(proxy_dir: Path) -> tuple[tuple[Path, str], ...]:
     )
 
 
+def install_provider_catalog(package_dir: Path) -> None:
+    extras_dir: Final = package_dir.parent / "litellm_proxy_extras"
+    schema_path: Final = extras_dir / "schema.prisma"
+    base_schema: Final = schema_path.read_text(encoding="utf-8")
+    new_schema: Final = (PROVIDER_CATALOG_PRISMA / "schema.prisma").read_text(encoding="utf-8")
+    models: Final = re.findall(r"^model LiteLLM_ProviderCatalog\w* \{[\s\S]+?^\}", new_schema, re.MULTILINE)
+    if len(models) != 3 or "model LiteLLM_ProviderCatalog " in base_schema:
+        raise SystemExit("Unexpected provider catalog Prisma schema")
+    schema_path.write_text(base_schema.rstrip() + "\n\n" + "\n\n".join(models) + "\n", encoding="utf-8")
+    for migration in (PROVIDER_CATALOG_PRISMA / "migrations").iterdir():
+        shutil.copytree(migration, extras_dir / "migrations" / migration.name)
+    shutil.copytree(
+        PROVIDER_CATALOG_SOURCE,
+        package_dir / "proxy" / "provider_catalog",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+
+
 def main() -> None:
     installed_version: Final = version("litellm")
     if installed_version != LITELLM_VERSION:
@@ -186,6 +231,7 @@ def main() -> None:
     )
     for path, patched in overlays:
         path.write_text(patched, encoding="utf-8")
+    install_provider_catalog(package_dir)
 
 
 if __name__ == "__main__":

@@ -13386,6 +13386,130 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/provider-catalog/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resolve Catalog Models
+         * @description List the models available from an unambiguous provider catalog profile.
+         */
+        get: operations["resolve_catalog_models_provider_catalog_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/provider-catalog/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Catalog Providers
+         * @description List the provider profiles maintained by the proxy admin.
+         */
+        get: operations["list_catalog_providers_provider_catalog_providers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/provider-catalog/providers/{provider_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Catalog Provider
+         * @description Create or replace a provider profile using its current version.
+         */
+        put: operations["save_catalog_provider_provider_catalog_providers__provider_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/provider-catalog/providers/{provider_id}/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Catalog Provider Models
+         * @description List the upstream and curated models associated with a provider profile.
+         */
+        get: operations["list_catalog_provider_models_provider_catalog_providers__provider_id__models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/provider-catalog/providers/{provider_id}/models/{model_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Catalog Model
+         * @description Create or replace curated metadata for a model using its current version.
+         */
+        put: operations["save_catalog_model_provider_catalog_providers__provider_id__models__model_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/provider-catalog/providers/{provider_id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Provider Catalog Refreshes
+         * @description List recent refreshes for a saved provider model catalog.
+         */
+        get: operations["list_provider_catalog_refreshes_provider_catalog_providers__provider_id__sync_get"];
+        put?: never;
+        /**
+         * Sync Provider Catalog
+         * @description Request a refresh of the saved provider model catalog.
+         */
+        post: operations["sync_provider_catalog_provider_catalog_providers__provider_id__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/provider/budgets": {
         parameters: {
             query?: never;
@@ -27449,6 +27573,10 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** Body_save_catalog_provider_provider_catalog_providers__provider_id__put */
+        Body_save_catalog_provider_provider_catalog_providers__provider_id__put: {
+            profile: components["schemas"]["ProviderWrite"];
+        };
         /** Body_test_model_connection_health_test_connection_post */
         Body_test_model_connection_health_test_connection_post: {
             /**
@@ -28530,6 +28658,60 @@ export interface components {
             start_date: string;
             /** Threshold */
             threshold: number;
+        };
+        /** CatalogModel */
+        CatalogModel: {
+            /** Capabilities */
+            capabilities?: {
+                [key: string]: boolean;
+            };
+            /** Id */
+            id: string;
+            /** Input Modalities */
+            input_modalities: string[] | null;
+            /** Mode */
+            mode?: string | null;
+            /** Name */
+            name: string;
+            /** Output Modalities */
+            output_modalities: string[] | null;
+            /** Parameters */
+            parameters?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Upstream Present */
+            upstream_present?: boolean | null;
+            /** Version */
+            version: number;
+        };
+        /** CatalogModelWrite */
+        CatalogModelWrite: {
+            /** Capabilities */
+            capabilities?: {
+                [key: string]: boolean;
+            };
+            /** Input Modalities */
+            input_modalities?: string[] | null;
+            /** Mode */
+            mode?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Output Modalities */
+            output_modalities?: string[] | null;
+            /** Parameters */
+            parameters?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Version
+             * @default 0
+             */
+            version: number;
+        };
+        /** CatalogModels */
+        CatalogModels: {
+            /** Data */
+            data: components["schemas"]["CatalogModel"][];
         };
         /** ChangePasswordRequest */
         ChangePasswordRequest: {
@@ -41544,6 +41726,51 @@ export interface components {
             /** Tooltip */
             tooltip?: string | null;
         };
+        /** ProviderProfile */
+        ProviderProfile: {
+            /** Api Base */
+            api_base?: string | null;
+            /** Credential Name */
+            credential_name?: string | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Next Sync At */
+            next_sync_at?: string | null;
+            /** Provider */
+            provider: string;
+            /** Sync Interval Minutes */
+            sync_interval_minutes?: number | null;
+            /**
+             * Version
+             * @default 0
+             */
+            version: number;
+        };
+        /** ProviderProfiles */
+        ProviderProfiles: {
+            /** Data */
+            data: components["schemas"]["ProviderProfile"][];
+        };
+        /** ProviderWrite */
+        ProviderWrite: {
+            /** Api Base */
+            api_base?: string | null;
+            /** Credential Name */
+            credential_name?: string | null;
+            /** Name */
+            name: string;
+            /** Provider */
+            provider: string;
+            /** Sync Interval Minutes */
+            sync_interval_minutes?: number | null;
+            /**
+             * Version
+             * @default 0
+             */
+            version: number;
+        };
         /**
          * ProxyChatCompletionRequest
          * @description Pydantic model for chat completion requests that includes both OpenAI standard fields
@@ -45831,6 +46058,41 @@ export interface components {
         SupportedEndpointsResponse: {
             /** Endpoints */
             endpoints: components["schemas"]["SupportedEndpoint"][];
+        };
+        /** SyncHistory */
+        SyncHistory: {
+            /** Data */
+            data: components["schemas"]["SyncRun"][];
+        };
+        /** SyncRun */
+        SyncRun: {
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: string;
+            /** Model Count */
+            model_count: number | null;
+            /** Provider Id */
+            provider_id: string;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed";
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "manual" | "scheduled";
         };
         /**
          * TagActiveUsersResponse
@@ -55889,38 +56151,6 @@ export interface operations {
             };
         };
     };
-    get_credential_available_models_credentials_model_discovery_get: {
-        parameters: {
-            query: {
-                /** @description Name of the saved credential */
-                credential_name: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DiscoveredModels"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_containers_containers_get: {
         parameters: {
             query?: {
@@ -56552,6 +56782,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    get_credential_available_models_credentials_model_discovery_get: {
+        parameters: {
+            query: {
+                /** @description Name of the saved credential */
+                credential_name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoveredModels"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -69142,6 +69404,225 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListPromptsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_catalog_models_provider_catalog_models_get: {
+        parameters: {
+            query: {
+                provider: string;
+                api_base?: string | null;
+                credential_name?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoveredModels"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_catalog_providers_provider_catalog_providers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderProfiles"];
+                };
+            };
+        };
+    };
+    save_catalog_provider_provider_catalog_providers__provider_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Body_save_catalog_provider_provider_catalog_providers__provider_id__put"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderProfile"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_catalog_provider_models_provider_catalog_providers__provider_id__models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogModels"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_catalog_model_provider_catalog_providers__provider_id__models__model_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogModelWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_provider_catalog_refreshes_provider_catalog_providers__provider_id__sync_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_provider_catalog_provider_catalog_providers__provider_id__sync_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncRun"];
                 };
             };
             /** @description Validation Error */

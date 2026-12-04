@@ -1,0 +1,128 @@
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Final
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from litellm.proxy._types import LitellmUserRoles, UserAPIKeyAuth
+from litellm.proxy.auth.auth_utils import is_request_body_safe
+from litellm.proxy.auth.user_api_key_auth import user_api_key_auth
+from litellm.proxy.provider_catalog.endpoints import get_catalog_repository, router
+from litellm.proxy.provider_catalog.repository import ProviderCatalogRepository
+
+
+@dataclass(frozen=True, slots=True)
+class _Database:
+    rows: Sequence[Mapping[str, object]]
+
+    async def query_raw(self, query: str, *parameters: object) -> Sequence[Mapping[str, object]]:
+        return self.rows
+
+
+def _client(role: LitellmUserRoles, rows: Sequence[Mapping[str, object]]) -> TestClient:
+    app: Final = FastAPI()
+    app.include_router(router)
+    repository: Final = ProviderCatalogRepository(_Database(rows))
+    app.dependency_overrides[user_api_key_auth] = lambda: UserAPIKeyAuth(user_role=role)
+    app.dependency_overrides[get_catalog_repository] = lambda: repository
+    return TestClient(app)
+
+
+def test_model_discovery_keeps_existing_fields_and_explicit_empty_modalities() -> None:
+    model: Final = {
+        "model_id": "org/sample-model",
+        "manual_data": {"input_modalities": ["text", "image"], "output_modalities": [], "mode": "chat"},
+        "upstream_data": {"name": "Sample", "input_modalities": ["text"], "output_modalities": ["text"]},
+        "upstream_present": True,
+        "version": 2,
+    }
+    with _client(LitellmUserRoles.PROXY_ADMIN, (model,)) as client:
+        response: Final = client.get("/provider-catalog/models", params={"provider": "openai_compatible"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "data": [
+            {
+                "id": "org/sample-model",
+                "name": "Sample",
+                "input_modalities": ["text", "image"],
+                "output_modalities": [],
+            }
+        ]
+    }
+
+
+def test_non_admin_cannot_read_credential_scoped_catalog_models() -> None:
+    model: Final = {
+        "model_id": "private-model",
+        "manual_data": {},
+        "upstream_data": {"name": "Private"},
+        "upstream_present": True,
+        "version": 0,
+    }
+    with _client(LitellmUserRoles.INTERNAL_USER, (model,)) as client:
+        response: Final = client.get(
+            "/provider-catalog/models", params={"provider": "openai_compatible", "credential_name": "private"}
+        )
+        management: Final = client.get("/provider-catalog/providers")
+
+    assert response.status_code == 200
+    assert response.json() == {"data": []}
+    assert management.status_code == 403
+
+
+def test_model_inventory_combines_upstream_metadata_with_manual_overrides() -> None:
+    model: Final = {
+        "model_id": "sample-model",
+        "manual_data": {
+            "name": "Curated",
+            "capabilities": {"supports_vision": False},
+            "parameters": {"reasoning_effort": {"options": ["low", "high"]}},
+        },
+        "upstream_data": {
+            "name": "Upstream",
+            "input_modalities": ["text"],
+            "capabilities": {"supports_vision": True, "supports_tools": True},
+            "parameters": {"temperature": {"type": "number"}},
+        },
+        "upstream_present": True,
+        "version": 3,
+    }
+    with _client(LitellmUserRoles.PROXY_ADMIN, ({"models": (model,)},)) as client:
+        response: Final = client.get("/provider-catalog/providers/sample/models")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "data": [
+            {
+                "id": "sample-model",
+                "name": "Curated",
+                "input_modalities": ["text"],
+                "output_modalities": None,
+                "mode": None,
+                "capabilities": {"supports_tools": True, "supports_vision": False},
+                "parameters": {"temperature": {"type": "number"}, "reasoning_effort": {"options": ["low", "high"]}},
+                "upstream_present": True,
+                "version": 3,
+            }
+        ]
+    }
+
+
+def test_provider_profile_with_api_base_passes_proxy_request_checks() -> None:
+    route: Final = "/provider-catalog/providers/sample"
+    profile: Final = {
+        "provider": "openai_compatible",
+        "name": "Sample",
+        "api_base": "https://example.test/v1",
+    }
+    request_body: Final = {"profile": profile}
+    saved_profile: Final = {"id": "sample", **profile, "version": 1}
+
+    assert is_request_body_safe(request_body, {}, None, "", route=route)
+    with _client(LitellmUserRoles.PROXY_ADMIN, (saved_profile,)) as client:
+        response: Final = client.put(route, json=request_body)
+
+    assert response.status_code == 200
+    assert response.json()["api_base"] == profile["api_base"]

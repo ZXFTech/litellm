@@ -570,6 +570,9 @@ from litellm.proxy.config_resolvers.settings_rules import (
 )
 from litellm.proxy.container_endpoints.endpoints import router as container_router
 from litellm.proxy.credential_endpoints.endpoints import router as credential_router
+from litellm.proxy.provider_catalog.endpoints import router as provider_catalog_router
+from litellm.proxy.provider_catalog.scheduler import register_provider_catalog_scheduler
+from litellm.proxy.provider_catalog.sync_endpoints import provider_catalog_sync_router
 from litellm.proxy.db.create_views import SupportsRawQueries
 from litellm.proxy.db.db_transaction_queue.pod_lock_manager import PodLockManager
 from litellm.proxy.db.db_transaction_queue.spend_log_cleanup import SpendLogCleanup
@@ -11231,6 +11234,7 @@ class ProxyStartupEvent:
 
         # Every job above anchors on this process's start instant, so without a phase offset
         # they all fire together, on every replica the rollout brought up at the same time
+        register_provider_catalog_scheduler(scheduler=scheduler, prisma_client=prisma_client)
         attach_job_timing_logger(scheduler)
         apply_scheduled_job_stagger(
             scheduler=scheduler,
@@ -20885,6 +20889,8 @@ app.include_router(tracing_endpoints.router)
 app.include_router(image_router)
 app.include_router(fine_tuning_router)
 app.include_router(credential_router)
+app.include_router(provider_catalog_router)
+app.include_router(provider_catalog_sync_router)
 app.include_router(openai_passthrough_router)
 app.include_router(batches_router)
 app.include_router(openai_files_router)

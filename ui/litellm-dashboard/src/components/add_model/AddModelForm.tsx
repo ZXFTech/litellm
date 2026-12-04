@@ -44,11 +44,12 @@ import { type DecisionCatalog } from "@/lib/decisionModels";
 import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import { credentialsKeys } from "@/app/(dashboard)/hooks/credentials/useCredentials";
 import { extractProxyErrorMessage } from "@/lib/http/client";
+import { lookupProviderModels, providerCatalogKey } from "@/lib/providerCatalog";
 import { toast } from "@/lib/toast";
 import { isProxyAdminRole } from "@/utils/roles";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { loadAvailableProviderModels } from "./availableModels";
+import { loadAvailableProviderModels, modelOptionsFromSources } from "./availableModels";
 
 interface AddModelFormProps {
   form: UseFormReturn<MountedFormValues>; // For the Add Model tab
@@ -109,6 +110,7 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
   const credentialName = useWatch({ control: form.control, name: "litellm_credential_name" });
   const selectedCredentialName = typeof credentialName === "string" ? credentialName : null;
   const pickedProvider = useWatch({ control: form.control, name: "custom_llm_provider" });
+  const apiBase = useWatch({ control: form.control, name: "api_base" });
   const queryClient = useQueryClient();
   const [isCredentialModalOpen, setIsCredentialModalOpen] = useState(false);
   const [credentialModalAuthTypeId, setCredentialModalAuthTypeId] = useState<string | undefined>();
@@ -200,6 +202,21 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
   const pickedLitellmProvider = sortedProviderMetadata.find(
     (providerInfo) => providerInfo.provider === pickedProvider,
   )?.litellm_provider;
+  const catalogScope = {
+    provider: pickedLitellmProvider ?? "",
+    api_base: !selectedCredentialName && typeof apiBase === "string" ? apiBase.trim() || undefined : undefined,
+    credential_name: selectedCredentialName ?? undefined,
+  };
+  const { data: catalogModels } = useQuery({
+    queryKey: [...providerCatalogKey, "lookup", userId, catalogScope],
+    queryFn: ({ signal }) => lookupProviderModels(catalogScope, signal),
+    enabled: Boolean(accessToken && pickedLitellmProvider),
+    retry: false,
+  });
+  const selectedModelOptions = useMemo(
+    () => modelOptionsFromSources(availableModels.data, catalogModels),
+    [availableModels.data, catalogModels],
+  );
 
   const credentialSelectOptions: SearchSelectOption[] = useMemo(() => credentialOptions(credentials), [credentials]);
 
@@ -386,13 +403,14 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                       <LiteLLMModelNameField
                         selectedProvider={selectedProvider}
                         providerModels={providerModels}
-                        discoveredModels={availableModels.data}
+                        discoveredModels={selectedModelOptions}
+                        forceDiscoveredModelPicker={availableModels.data !== undefined}
                         getPlaceholder={getPlaceholder}
                       />
                       <DecisionModelNote catalog={decisionCatalog} litellmProvider={pickedLitellmProvider} />
 
                       {/* Conditionally Render "Public Model Name" */}
-                      <ConditionalPublicModelName discoveredModels={availableModels.data ?? []} />
+                      <ConditionalPublicModelName discoveredModels={selectedModelOptions ?? []} />
 
                       {/* Select Mode */}
                       <MountedFormField label="Mode" name="mode" className="mb-1">

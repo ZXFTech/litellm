@@ -51,6 +51,34 @@ model LiteLLM_CredentialsTable {
   updated_by String
 }
 
+
+model LiteLLM_ProviderCatalog {
+  id                    String    @id
+  provider              String
+  name                  String
+  api_base              String?
+  credential_name       String?
+  sync_interval_minutes Int?
+  next_sync_at          DateTime? @db.Timestamptz(6)
+  version               Int       @default(1)
+  models                LiteLLM_ProviderCatalogModel[]
+  sync_runs             LiteLLM_ProviderCatalogSyncRun[]
+
+  @@index([provider, credential_name, api_base])
+}
+
+model LiteLLM_ProviderCatalogModel {
+  provider_id      String
+  model_id         String
+  manual_data      Json    @default("{}")
+  upstream_data    Json    @default("{}")
+  upstream_present Boolean?
+  version          Int     @default(0)
+  provider_catalog LiteLLM_ProviderCatalog @relation(fields: [provider_id], references: [id], onDelete: Cascade)
+
+  @@id([provider_id, model_id])
+}
+
 // Models on proxy
 model LiteLLM_ProxyModelTable {
   model_id String @id @default(uuid())
@@ -2058,4 +2086,24 @@ model LiteLLM_TelemetryReport {
 
   @@index([window_end])
   @@index([created_at])
+}
+
+model LiteLLM_ProviderCatalogSyncRun {
+  id               String                    @id
+  provider_id      String
+  trigger          String
+  status           String                    @default("queued")
+  request_key      String?
+  requested_at     DateTime                  @default(now()) @db.Timestamptz
+  started_at       DateTime?                 @db.Timestamptz
+  finished_at      DateTime?                 @db.Timestamptz
+  model_count      Int?
+  error            String?
+  attempts         Int                       @default(0)
+  lease_token      String?
+  lease_expires_at DateTime?                 @db.Timestamptz
+  provider_catalog LiteLLM_ProviderCatalog    @relation(fields: [provider_id], references: [id], onDelete: Cascade)
+
+  @@unique([provider_id, request_key])
+  @@index([provider_id, requested_at(sort: Desc)])
 }
