@@ -14,6 +14,7 @@ interface LiteLLMModelNameFieldProps {
   selectedProvider: string | null;
   providerModels: string[];
   discoveredModels?: readonly AvailableProviderModel[];
+  forceDiscoveredModelPicker?: boolean;
   getPlaceholder: (provider: string) => string;
 }
 
@@ -21,6 +22,7 @@ const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
   selectedProvider,
   providerModels,
   discoveredModels,
+  forceDiscoveredModelPicker = false,
   getPlaceholder,
 }) => {
   const t = useMessages(addModelMessages);
@@ -131,7 +133,8 @@ const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
         {(control) => {
           const typedModel = typeof control.value === "string" ? control.value : "";
           const showPicker =
-            discoveredModels !== undefined || (!usesTextEntry && modelOptions.length > 0 && !typedModel);
+            (!typedModel || forceDiscoveredModelPicker) &&
+            (discoveredModels !== undefined || (!usesTextEntry && modelOptions.length > 0));
           const pickedModels = Array.isArray(control.value) ? control.value : typedModel ? [typedModel] : [];
           return showPicker ? (
             <MultiSelect

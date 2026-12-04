@@ -20,7 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useUrlTab } from "@/hooks/useUrlTab";
 import { useAppLocale } from "@/i18n/locale";
 import { canCreateModels } from "@/utils/modelPermissions";
-import { internalUserRoles } from "@/utils/roles";
+import { internalUserRoles, isProxyAdminRole } from "@/utils/roles";
 import {
   type CatalogModel,
   loadModelMetadata,
@@ -31,13 +31,16 @@ import {
 import { type Language, capabilityLabel, copy, modeLabel } from "./copy";
 import { getProviderParameterInfo } from "./parameterInfo";
 import { getReasoningCapabilities } from "./reasoningCapabilities";
+import { managementCopy } from "./managementCopy";
+import ProviderManagementPanel from "./ProviderManagementPanel";
 
 type View = "parameters" | "json";
 type Labels = (typeof copy)[Language];
 
 const PARAMETERS_TAB = "model-parameters";
 const API_KEY_TAB = "api-key-management";
-const TABS = [PARAMETERS_TAB, API_KEY_TAB] as const;
+const MANAGEMENT_TAB = "provider-management";
+const TABS = [PARAMETERS_TAB, API_KEY_TAB, MANAGEMENT_TAB] as const;
 
 function ReasoningDetails({
   reasoning,
@@ -287,7 +290,13 @@ export default function ProviderConfigurationPage() {
   );
   const [requestedTab, setRequestedTab] = useUrlTab(TABS, PARAMETERS_TAB);
   const [, setPrefillParams] = useQueryStates(ADD_MODEL_PREFILL_PARAMS);
-  const activeTab = canCreate ? requestedTab : PARAMETERS_TAB;
+  const canManageProviders = !isViewOnly && isProxyAdminRole(userRole ?? "");
+  const allowedTab = (tab: string) => {
+    if (tab === API_KEY_TAB && canCreate) return API_KEY_TAB;
+    if (tab === MANAGEMENT_TAB && canManageProviders) return MANAGEMENT_TAB;
+    return PARAMETERS_TAB;
+  };
+  const activeTab = allowedTab(requestedTab);
   const providers = useProviderFields();
   const catalog = useQuery({
     queryKey: ["provider-configuration", "catalog", userId],
@@ -312,7 +321,7 @@ export default function ProviderConfigurationPage() {
     .sort((a, b) => a.label.localeCompare(b.label, language));
 
   const handleTabChange = (tab: string) => {
-    setRequestedTab(tab === API_KEY_TAB && canCreate ? API_KEY_TAB : PARAMETERS_TAB);
+    setRequestedTab(allowedTab(tab));
     if (activeTab === API_KEY_TAB && tab !== API_KEY_TAB) {
       void setPrefillParams(null);
     }
@@ -329,6 +338,7 @@ export default function ProviderConfigurationPage() {
           <TabsList variant="line" aria-label={labels.title}>
             <TabsTrigger value={PARAMETERS_TAB}>{labels.modelParameters}</TabsTrigger>
             {canCreate && <TabsTrigger value={API_KEY_TAB}>{labels.addModel}</TabsTrigger>}
+            {canManageProviders && <TabsTrigger value={MANAGEMENT_TAB}>{managementCopy[language].tab}</TabsTrigger>}
           </TabsList>
         </div>
         <TabsContent value={PARAMETERS_TAB} className="space-y-5 pt-4">
@@ -418,6 +428,11 @@ export default function ProviderConfigurationPage() {
         {canCreate && (
           <TabsContent value={API_KEY_TAB} className="pt-4">
             <AddModelPanel hideInlineApiKey />
+          </TabsContent>
+        )}
+        {canManageProviders && (
+          <TabsContent value={MANAGEMENT_TAB} className="pt-4">
+            <ProviderManagementPanel language={language} userId={userId} />
           </TabsContent>
         )}
       </Tabs>

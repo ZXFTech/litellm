@@ -60,6 +60,10 @@ class _OpenAIModelList(BaseModel):
     data: Annotated[tuple[_OpenAIModel, ...], Field(max_length=1000)]
 
 
+class _CompleteOpenAIModelList(_OpenAIModelList):
+    has_more: Literal[False] = False
+
+
 class _DashScopeInferenceMetadata(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -127,6 +131,10 @@ class DiscoveryFailure(Enum):
     INVALID_API_KEY = "The saved credential needs a valid API key for model discovery."
     UPSTREAM_AUTH = "The provider rejected the saved API key. Verify the key and its region."
     UPSTREAM_RESPONSE = "The provider could not return its model list. Try again later."
+
+
+class CatalogCredentialFailure(Enum):
+    SCOPE_MISMATCH = "The saved credential does not match this provider or API Base."
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,7 +250,13 @@ def _normalize_dashscope_model(model: _DashScopeModel) -> DiscoveredModel:
 
 
 async def _read_dashscope(
-    client: httpx.AsyncClient, url: str, api_key: str, page: int = 1
+    client: httpx.AsyncClient,
+    url: str,
+    api_key: str,
+    page: int = 1,
+    *,
+    require_complete: bool = False,
+    expected_paging: tuple[int, int] | None = None,
 ) -> tuple[DiscoveredModel, ...] | DiscoveryFailure:
     body: Final = await _read_catalog(
         client, url, api_key, {"providers": "qwen", "page_no": page, "page_size": _PAGE_SIZE}
@@ -252,29 +266,38 @@ async def _read_dashscope(
     output: Final = _DashScopeModelList.model_validate_json(body).output
     if output.page_no != page:
         return DiscoveryFailure.UPSTREAM_RESPONSE
+    paging: Final = (output.total, output.page_size)
+    expected_count: Final = min(output.page_size, max(0, output.total - (page - 1) * output.page_size))
+    if require_complete and (
+        (expected_paging is not None and expected_paging != paging) or len(output.models) != expected_count
+    ):
+        return DiscoveryFailure.UPSTREAM_RESPONSE
     models: Final = tuple(_normalize_dashscope_model(model) for model in output.models)
     if page * output.page_size >= output.total:
         return models
     if page == _MAX_PAGES or not models:
         return DiscoveryFailure.UPSTREAM_RESPONSE
-    remaining: Final = await _read_dashscope(client, url, api_key, page + 1)
+    remaining: Final = await _read_dashscope(
+        client, url, api_key, page + 1, require_complete=require_complete, expected_paging=paging
+    )
     return remaining if isinstance(remaining, DiscoveryFailure) else models + remaining
 
 
 async def _read_models(
-    client: httpx.AsyncClient, endpoint: _CatalogEndpoint, api_key: str
+    client: httpx.AsyncClient, endpoint: _CatalogEndpoint, api_key: str, *, require_complete: bool
 ) -> tuple[DiscoveredModel, ...] | DiscoveryFailure:
     if endpoint.format == "dashscope":
-        return await _read_dashscope(client, endpoint.url, api_key)
+        return await _read_dashscope(client, endpoint.url, api_key, require_complete=require_complete)
     body: Final = await _read_catalog(client, endpoint.url, api_key)
     if isinstance(body, DiscoveryFailure):
         return body
-    catalog: Final = _OpenAIModelList.model_validate_json(body)
+    schema: Final = _CompleteOpenAIModelList if require_complete else _OpenAIModelList
+    catalog: Final = schema.model_validate_json(body)
     return tuple(_normalize_openai_model(model) for model in catalog.data)
 
 
 async def discover_credential_models(
-    credential: CredentialItem, client: httpx.AsyncClient
+    credential: CredentialItem, client: httpx.AsyncClient, *, require_complete: bool = False
 ) -> DiscoveredModels | DiscoveryFailure:
     endpoint: Final = _resolve_endpoint(credential)
     if isinstance(endpoint, DiscoveryFailure):
@@ -283,9 +306,38 @@ async def discover_credential_models(
     if not isinstance(api_key, str) or not _API_KEY_PATTERN.fullmatch(api_key) or api_key.startswith("os.environ/"):
         return DiscoveryFailure.INVALID_API_KEY
     try:
-        models: Final = await asyncio.wait_for(_read_models(client, endpoint, api_key), timeout=_TOTAL_TIMEOUT_SECONDS)
+        models: Final = await asyncio.wait_for(
+            _read_models(client, endpoint, api_key, require_complete=require_complete), timeout=_TOTAL_TIMEOUT_SECONDS
+        )
     except (httpx.HTTPError, asyncio.TimeoutError, ValidationError):
         return DiscoveryFailure.UPSTREAM_RESPONSE
     if isinstance(models, DiscoveryFailure):
         return models
-    return DiscoveredModels(data=tuple({model.id: model for model in models}.values()))
+    unique_models: Final = tuple({model.id: model for model in models}.values())
+    if require_complete and len(unique_models) != len(models):
+        return DiscoveryFailure.UPSTREAM_RESPONSE
+    return DiscoveredModels(data=unique_models)
+
+
+def credential_for_catalog_scope(
+    credential: CredentialItem, provider: str, api_base: str | None
+) -> CredentialItem | DiscoveryFailure | CatalogCredentialFailure:
+    saved_provider: Final[object] = credential.credential_info.get("custom_llm_provider")
+    if not isinstance(saved_provider, str) or saved_provider.strip().lower() != provider:
+        return CatalogCredentialFailure.SCOPE_MISMATCH
+    if api_base is None:
+        return credential
+    saved_host: Final = _configured_host(credential.credential_values)
+    if isinstance(saved_host, DiscoveryFailure) or (saved_host is None and provider == "openai_compatible"):
+        return CatalogCredentialFailure.SCOPE_MISMATCH
+    non_base_values: Final = MappingProxyType(
+        {key: value for key, value in credential.credential_values.items() if key not in ("api_base", "base_url")}
+    )
+    scoped_values: Final = {**non_base_values, "api_base": api_base}  # mutable-ok: CredentialItem expects a dict
+    scoped: Final = credential.model_copy(update={"credential_values": scoped_values})
+    target: Final = _resolve_endpoint(scoped)
+    if isinstance(target, DiscoveryFailure):
+        return target
+    if saved_host is not None and target != _resolve_endpoint(credential):
+        return CatalogCredentialFailure.SCOPE_MISMATCH
+    return scoped
