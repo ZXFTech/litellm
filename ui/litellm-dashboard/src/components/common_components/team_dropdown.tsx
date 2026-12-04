@@ -17,6 +17,9 @@ interface TeamDropdownProps {
   placeholder?: string;
   emptyText?: string;
   loadingText?: string;
+  "aria-required"?: true;
+  "aria-invalid"?: true;
+  "aria-describedby"?: string;
 }
 
 const TeamDropdown: React.FC<TeamDropdownProps> = ({
@@ -31,6 +34,9 @@ const TeamDropdown: React.FC<TeamDropdownProps> = ({
   placeholder = "Search or select a team",
   emptyText = "No teams found",
   loadingText = "Loading teams…",
+  "aria-required": ariaRequired,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedBy,
 }) => {
   const [search, setSearch] = useState("");
 
@@ -106,6 +112,9 @@ const TeamDropdown: React.FC<TeamDropdownProps> = ({
         loadingText={loadingText}
         disabled={disabled}
         inputId={id}
+        aria-required={ariaRequired}
+        aria-invalid={ariaInvalid}
+        aria-describedby={ariaDescribedBy}
       />
     </div>
   );

@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React, { useEffect, useRef } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
@@ -44,7 +44,7 @@ describe("ConditionalPublicModelName", () => {
       </MountedFormHost>,
     );
 
-    expect(screen.getByText("Model Mappings")).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Model Mappings" })).toBeVisible();
     expect(screen.getByText("Public Model Name")).toBeInTheDocument();
     expect(screen.getByText("LiteLLM Model Name")).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Input Modalities" })).not.toBeInTheDocument();
@@ -122,10 +122,94 @@ describe("ConditionalPublicModelName", () => {
       </MountedFormHost>,
     );
 
-    const input = screen.getByDisplayValue("gpt-4");
+    const input = screen.getByRole("textbox", { name: "Public Model Name (gpt-4)" });
     await user.type(input, "-prod");
 
     expect(input).toHaveValue("gpt-4-prod");
     expect(input).toHaveFocus();
+  });
+
+  it("preserves public names when other selections change", async () => {
+    const user = userEvent.setup();
+    const ChangeSelection = () => {
+      const { setValue } = useFormContext<MountedFormValues>();
+      return (
+        <button type="button" onClick={() => setValue("model", ["claude-a", "claude-c"])}>
+          Change selected models
+        </button>
+      );
+    };
+    render(
+      <MountedFormHost defaultValues={{ model: ["claude-b", "claude-a"], custom_llm_provider: Providers.Anthropic }}>
+        <ChangeSelection />
+        <ConditionalPublicModelName />
+      </MountedFormHost>,
+    );
+
+    const alias = screen.getByRole("textbox", { name: "Public Model Name (claude-a)" });
+    fireEvent.change(alias, { target: { value: "my-claude-1m" } });
+    expect(alias).toHaveValue("my-claude");
+
+    await user.click(screen.getByRole("button", { name: "Change selected models" }));
+    expect(screen.getByRole("textbox", { name: "Public Model Name (claude-a)" })).toHaveValue("my-claude");
+    expect(screen.getByRole("textbox", { name: "Public Model Name (claude-c)" })).toHaveValue("claude-c");
+    expect(screen.queryByRole("textbox", { name: "Public Model Name (claude-b)" })).not.toBeInTheDocument();
+  });
+
+  it("keeps an Azure custom model's alias when its deployment name changes", async () => {
+    const user = userEvent.setup();
+    const ChangeDeployment = () => {
+      const { setValue } = useFormContext<MountedFormValues>();
+      return (
+        <button type="button" onClick={() => setValue("custom_model_name", "new-deployment")}>
+          Change deployment
+        </button>
+      );
+    };
+    render(
+      <MountedFormHost
+        defaultValues={{ model: ["custom"], custom_llm_provider: Providers.Azure, custom_model_name: "old-deployment" }}
+      >
+        <ChangeDeployment />
+        <ConditionalPublicModelName />
+      </MountedFormHost>,
+    );
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Public Model Name (azure/old-deployment, Custom model)" }), {
+      target: { value: "azure-alias" },
+    });
+    await user.click(screen.getByRole("button", { name: "Change deployment" }));
+    expect(screen.getByRole("textbox", { name: "Public Model Name (azure/new-deployment, Custom model)" })).toHaveValue(
+      "azure-alias",
+    );
+  });
+
+  it("keeps separate aliases for a listed and custom model sharing the same upstream ID", async () => {
+    const user = userEvent.setup();
+    const AddSelection = () => {
+      const { setValue } = useFormContext<MountedFormValues>();
+      return (
+        <button type="button" onClick={() => setValue("model", ["catalog-model", "custom", "another-model"])}>
+          Add another model
+        </button>
+      );
+    };
+    render(
+      <MountedFormHost defaultValues={{ model: ["catalog-model", "custom"], custom_model_name: "catalog-model" }}>
+        <AddSelection />
+        <ConditionalPublicModelName />
+      </MountedFormHost>,
+    );
+
+    const table = within(screen.getByRole("table", { name: "Model Mappings" }));
+    const listed = "Public Model Name (catalog-model)";
+    const custom = "Public Model Name (catalog-model, Custom model)";
+    fireEvent.change(table.getByRole("textbox", { name: listed }), { target: { value: "catalog-alias" } });
+    fireEvent.change(table.getByRole("textbox", { name: custom }), { target: { value: "custom-alias" } });
+    await user.click(screen.getByRole("button", { name: "Add another model" }));
+
+    expect(table.getByRole("textbox", { name: listed })).toHaveValue("catalog-alias");
+    expect(table.getByRole("textbox", { name: custom })).toHaveValue("custom-alias");
+    expect(table.getByRole("textbox", { name: "Public Model Name (another-model)" })).toHaveValue("another-model");
   });
 });

@@ -1357,21 +1357,6 @@
       "count": 1
     }
   },
-  "src/components/add_model/handle_add_model_submit.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 6
-    }
-  },
-  "src/components/add_model/litellm_model_name.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "src/components/add_model/model_connection_test.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    }
-  },
   "src/components/add_model/provider_specific_fields.tsx": {
     "react-hooks/immutability": {
       "count": 3

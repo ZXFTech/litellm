@@ -79,6 +79,8 @@ export interface DataTableResolvedProps<TData extends RowData, TValue> {
    */
   fillHeight?: boolean;
   size?: DataTableSize;
+  "aria-label"?: string;
+  "aria-describedby"?: string;
 
   toolbar?: (table: Table<TData>) => React.ReactNode;
   paginationSlot?: (table: Table<TData>) => React.ReactNode;

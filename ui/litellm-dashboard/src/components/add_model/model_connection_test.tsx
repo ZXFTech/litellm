@@ -1,212 +1,205 @@
-import { useAppLocale, useMessages } from "@/i18n/locale";
-import { addModelMessages } from "./messages";
-import React from "react";
-import { AlertTriangle, CircleCheck, Copy, ExternalLink, Info, LoaderCircle } from "lucide-react";
+import { useState } from "react";
+import { AlertTriangle, CircleCheck, Copy, ExternalLink, Info } from "lucide-react";
+import { createTranslator } from "use-intl/core";
 
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-
+import { type AppLocale, useMessages } from "@/i18n/locale";
 import { toast } from "@/lib/toast";
 import { testConnectionRequest } from "../networking";
 import { prepareModelAddRequest } from "./handle_add_model_submit";
+import { addModelMessages } from "./messages";
 
-interface ModelConnectionTestProps {
-  formValues: Record<string, any>;
-  accessToken: string;
-  testMode: string;
-  modelName?: string;
-  onClose?: () => void;
-  onTestComplete?: () => void;
-}
+type RawRequest = {
+  raw_request_api_base?: string | null;
+  raw_request_body?: unknown;
+  raw_request_headers?: Record<string, string> | null;
+};
 
-const ModelConnectionTest: React.FC<ModelConnectionTestProps> = ({
-  formValues,
-  accessToken,
-  testMode: _testMode,
-  modelName,
-  onClose: _onClose,
-  onTestComplete,
-}) => {
-  const t = useMessages(addModelMessages);
-  const { locale } = useAppLocale();
-  const displayModel = modelName ?? t("thisModel");
-  const [error, setError] = React.useState<Error | string | null>(null);
-  const [rawResponse, setRawResponse] = React.useState<any>(null);
-  const [isLoading, setIsLoading] = React.useState(true);
-  const [isSuccess, setIsSuccess] = React.useState(false);
-  const [showDetails, setShowDetails] = React.useState(false);
+type ConnectionResponse = {
+  status: string;
+  message?: string;
+  result?: {
+    error?: string;
+    raw_request_typed_dict?: RawRequest;
+  };
+};
 
-  const testModelConnection = async () => {
-    setIsLoading(true);
-    setShowDetails(false);
-    setError(null);
-    setRawResponse(null);
-    setIsSuccess(false);
+type FailedConnection = {
+  model: string;
+  status: "error";
+  error: string;
+  request?: RawRequest;
+};
 
-    await new Promise((resolve) => setTimeout(resolve, 100));
+type ModelConnectionResult = { model: string; status: "success" } | FailedConnection;
+
+export type ModelConnectionResults = readonly ModelConnectionResult[];
+
+export async function runModelConnectionTests(
+  values: Parameters<typeof prepareModelAddRequest>[0],
+  accessToken: string,
+  locale: AppLocale,
+): Promise<ModelConnectionResults> {
+  const t = createTranslator({ locale, messages: addModelMessages[locale] });
+  const prepared = await prepareModelAddRequest(values, accessToken, null, locale);
+  if (!prepared?.length) {
+    return [{ model: t("thisModel"), status: "error", error: t(prepared ? "testRequired" : "testPrepareFailed") }];
+  }
+
+  const results: ModelConnectionResult[] = [];
+  for (const deployment of prepared) {
+    const { litellmParamsObj, modelInfoObj, modelName } = deployment;
+    const upstreamModel = litellmParamsObj.model;
+    const model = modelName || (typeof upstreamModel === "string" ? upstreamModel : t("thisModel"));
+
+    if (typeof upstreamModel === "string" && upstreamModel.endsWith("/*")) {
+      results.push({ model, status: "error", error: t("testWildcardUnsupported") });
+      continue;
+    }
 
     try {
-      const result = await prepareModelAddRequest(formValues, accessToken, null, locale);
-
-      if (!result?.length) {
-        setError(result ? t("testRequired") : t("testPrepareFailed"));
-        setIsSuccess(false);
-        setIsLoading(false);
-        return;
-      }
-
-      const { litellmParamsObj, modelInfoObj } = result[0];
-      const response = await testConnectionRequest(accessToken, litellmParamsObj, modelInfoObj, modelInfoObj?.mode);
-
+      const mode = typeof modelInfoObj.mode === "string" ? modelInfoObj.mode : undefined;
+      const response: ConnectionResponse = await testConnectionRequest(
+        accessToken,
+        litellmParamsObj,
+        modelInfoObj,
+        mode,
+      );
       if (response.status === "success") {
-        toast.success(t("testSuccessToast"));
-        setError(null);
-        setIsSuccess(true);
+        results.push({ model, status: "success" });
       } else {
-        const errorMessage = response.result?.error || response.message || t("unknownError");
-        setError(errorMessage);
-        setRawResponse(response.result?.raw_request_typed_dict);
-        setIsSuccess(false);
+        results.push({
+          model,
+          status: "error",
+          error: response.result?.error || response.message || t("unknownError"),
+          request: response.result?.raw_request_typed_dict,
+        });
       }
-    } catch (connectionError) {
-      console.error("Test connection error:", connectionError);
-      setError(connectionError instanceof Error ? connectionError.message : String(connectionError));
-      setIsSuccess(false);
-    } finally {
-      setIsLoading(false);
-      onTestComplete?.();
+    } catch (error) {
+      results.push({ model, status: "error", error: error instanceof Error ? error.message : t("unknownError") });
     }
-  };
+  }
 
-  React.useEffect(() => {
-    const timer = setTimeout(() => {
-      testModelConnection();
-    }, 200);
+  const successful = results.filter((result) => result.status === "success").length;
+  if (successful === results.length) {
+    toast.success(results.length === 1 ? t("testSuccessToast") : t("testBatchSuccess", { count: successful }));
+  } else if (successful > 0) {
+    toast.warning(t("testBatchPartial", { successful, failed: results.length - successful }));
+  }
 
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the parent remounts the component to start a fresh connection test
-  }, []);
+  return results;
+}
 
-  const getCleanErrorMessage = (errorMsg: string) => {
-    if (!errorMsg) return t("unknownError");
-    return errorMsg
+function formatCurlCommand(request?: RawRequest): string | undefined {
+  if (!request?.raw_request_api_base) return undefined;
+
+  const body = JSON.stringify(request.raw_request_body, null, 2);
+  const headers = Object.entries(request.raw_request_headers ?? {});
+  const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+  const parts = [
+    "curl -X POST " + quote(request.raw_request_api_base),
+    ...headers.map(([key, value]) => "-H " + quote(key + ": " + value)),
+    ...(headers.some(([key]) => key.toLowerCase() === "content-type") ? [] : ["-H 'Content-Type: application/json'"]),
+    ...(body === undefined ? [] : ["-d " + quote(body)]),
+  ];
+
+  return parts.join(" \\\n  ");
+}
+
+function ConnectionFailure({ result }: { result: FailedConnection }) {
+  const t = useMessages(addModelMessages);
+  const [showDetails, setShowDetails] = useState(false);
+  const errorMessage =
+    result.error
       .split("stack trace:")[0]
       .trim()
-      .replace(/^litellm\.(.*?)Error: /, "");
-  };
-
-  const errorMessage =
-    typeof error === "string"
-      ? getCleanErrorMessage(error)
-      : error?.message
-        ? getCleanErrorMessage(error.message)
-        : t("unknownError");
-
-  const formatCurlCommand = (
-    apiBase: string,
-    requestBody: Record<string, any>,
-    requestHeaders: Record<string, string>,
-  ) => {
-    const formattedBody = JSON.stringify(requestBody, null, 2)
-      .split("\n")
-      .map((line) => `  ${line}`)
-      .join("\n");
-
-    const headerString = Object.entries(requestHeaders)
-      .map(([key, value]) => `-H '${key}: ${value}'`)
-      .join(" \\\n  ");
-
-    return `curl -X POST \\
-  ${apiBase} \\
-  ${
-    headerString
-      ? `${headerString} \\
-  `
-      : ""
-  }-H 'Content-Type: application/json' \\
-  -d '{
-${formattedBody}
-  }'`;
-  };
-
-  const curlCommand = rawResponse
-    ? formatCurlCommand(
-        rawResponse.raw_request_api_base,
-        rawResponse.raw_request_body,
-        rawResponse.raw_request_headers || {},
-      )
-    : "";
+      .replace(/^litellm\.(.*?)Error: /, "") || t("unknownError");
+  const curlCommand = formatCurlCommand(result.request);
 
   return (
-    <div className="rounded-lg bg-background p-6">
-      {isLoading ? (
-        <div aria-busy="true" className="flex flex-col items-center justify-center gap-4 px-5 py-8 text-center">
-          <LoaderCircle className="size-8 animate-spin text-primary" />
-          <p className="text-base">{t("testConnecting", { model: displayModel })}</p>
-        </div>
-      ) : isSuccess ? (
-        <div className="flex items-center justify-center gap-2.5 px-5 py-8">
-          <CircleCheck className="size-6 text-primary" />
-          <p data-testid="connection-success-msg" className="text-lg font-medium">
-            {t("testSuccess", { model: displayModel })}
-          </p>
-        </div>
-      ) : (
-        <div>
-          <div className="mb-5 flex items-center gap-3">
-            <AlertTriangle className="size-6 text-destructive" />
-            <p data-testid="connection-failure-msg" className="text-lg font-medium text-destructive">
-              {t("testFailed", { model: displayModel })}
-            </p>
-          </div>
-
-          <div className="mb-5 rounded-lg border border-destructive/30 bg-destructive/10 p-4 shadow-xs">
-            <p className="mb-2 font-medium">{t("errorLabel")}</p>
-            <p className="text-sm leading-relaxed text-destructive">{errorMessage}</p>
-
-            {error && (
-              <Button
-                type="button"
-                variant="link"
-                className="mt-3 h-auto px-0"
-                onClick={() => setShowDetails((visible) => !visible)}
-              >
-                {showDetails ? t("hideDetails") : t("showDetails")}
-              </Button>
-            )}
-          </div>
-
+    <div className="space-y-3">
+      <div className="flex items-center gap-2 text-destructive">
+        <AlertTriangle aria-hidden="true" className="size-5 shrink-0" />
+        <p data-testid="connection-failure-msg" className="min-w-0 break-all font-medium">
+          {t("testFailed", { model: result.model })}
+        </p>
+      </div>
+      <p className="break-words text-sm text-destructive">{errorMessage}</p>
+      {(curlCommand || errorMessage !== result.error) && (
+        <>
+          <Button
+            type="button"
+            variant="link"
+            className="h-auto px-0"
+            aria-expanded={showDetails}
+            onClick={() => setShowDetails((visible) => !visible)}
+          >
+            {showDetails ? t("hideDetails") : t("showDetails")}
+          </Button>
           {showDetails && (
-            <div className="mb-5">
-              <p className="mb-2 text-sm font-medium">{t("troubleshootingDetails")}</p>
-              <pre className="max-h-52 overflow-auto rounded-lg border bg-muted/50 p-4 text-xs leading-relaxed">
-                {typeof error === "string" ? error : JSON.stringify(error, null, 2)}
-              </pre>
+            <div className="space-y-3">
+              {errorMessage !== result.error && (
+                <div className="space-y-2">
+                  <p className="text-sm font-medium">{t("troubleshootingDetails")}</p>
+                  <pre className="rounded-md border bg-muted/50 p-3 text-xs whitespace-pre-wrap break-all">
+                    {result.error}
+                  </pre>
+                </div>
+              )}
+              {curlCommand && (
+                <div className="space-y-2">
+                  <p className="text-sm font-medium">{t("apiRequest")}</p>
+                  <pre className="rounded-md border bg-muted/50 p-3 text-xs whitespace-pre-wrap break-all">
+                    {curlCommand}
+                  </pre>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(curlCommand);
+                        toast.success(t("copied"));
+                      } catch {
+                        toast.error(t("copyFailed"));
+                      }
+                    }}
+                  >
+                    <Copy data-icon="inline-start" />
+                    {t("copyClipboard")}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
-
-          <div>
-            <p className="mb-2 text-sm font-medium">{t("apiRequest")}</p>
-            <pre className="max-h-64 overflow-auto rounded-lg border bg-muted/50 p-4 text-xs leading-relaxed">
-              {curlCommand || t("noRequestData")}
-            </pre>
-            <Button
-              type="button"
-              variant="outline"
-              className="mt-2"
-              onClick={() => {
-                navigator.clipboard.writeText(curlCommand || "");
-                toast.success(t("copied"));
-              }}
-            >
-              <Copy data-icon="inline-start" />
-              {t("copyClipboard")}
-            </Button>
-          </div>
-        </div>
+        </>
       )}
+    </div>
+  );
+}
 
-      <Separator className="my-6" />
+export default function ModelConnectionTest({ results }: { results: ModelConnectionResults }) {
+  const t = useMessages(addModelMessages);
+
+  return (
+    <div className="min-w-0 space-y-4">
+      <ul className="space-y-4">
+        {results.map((result, index) => (
+          <li key={index}>
+            {result.status === "success" ? (
+              <div className="flex items-center gap-2">
+                <CircleCheck aria-hidden="true" className="size-5 shrink-0 text-primary" />
+                <p data-testid="connection-success-msg" className="min-w-0 break-all font-medium">
+                  {t("testSuccess", { model: result.model })}
+                </p>
+              </div>
+            ) : (
+              <ConnectionFailure result={result} />
+            )}
+          </li>
+        ))}
+      </ul>
+      <Separator />
       <Button
         variant="link"
         className="px-0"
@@ -219,6 +212,4 @@ ${formattedBody}
       </Button>
     </div>
   );
-};
-
-export default ModelConnectionTest;
+}

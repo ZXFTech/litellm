@@ -9,6 +9,7 @@ import {
 } from "../../../tests/test-utils";
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useState, type ComponentProps } from "react";
 import type { Team } from "../key_team_helpers/key_list";
 import { credentialCreateCall, modelCreateCall, testConnectionRequest, type CredentialItem } from "../networking";
 import { Providers } from "../provider_info_helpers";
@@ -288,6 +289,17 @@ const pickModel = async (user: User, name: string) => {
 const fillApiKey = (label: string) =>
   fireEvent.change(screen.getByLabelText(new RegExp(label)), { target: { value: "sk-test" } });
 
+const FormWithControlledAdvancedSettings = (props: ComponentProps<typeof AddModelForm>) => {
+  const [showAdvancedSettings, setShowAdvancedSettings] = useState(props.showAdvancedSettings);
+  return (
+    <AddModelForm
+      {...props}
+      showAdvancedSettings={showAdvancedSettings}
+      setShowAdvancedSettings={setShowAdvancedSettings}
+    />
+  );
+};
+
 describe("AddModelForm", () => {
   it("should render", async () => {
     const mockUseAuthorized = vi.mocked(await import("@/app/(dashboard)/hooks/useAuthorized"));
@@ -478,10 +490,34 @@ describe("AddModelForm", () => {
     expect(await screen.findByRole("option", { name: "Decisions - /v1/decisions", exact: true })).toBeInTheDocument();
   });
 
-  it("shows only the Close button in the connection test dialog footer", async () => {
+  it("associates a credential lookup failure with its field and retries from the same button", async () => {
+    const mockUseAuthorized = vi.mocked(await import("@/app/(dashboard)/hooks/useAuthorized"));
+    mockUseAuthorized.default.mockReturnValue(mockAuthorizedUser("proxy_admin", "user-1", true));
+    const user = userEvent.setup();
+    const retry = Promise.withResolvers<void>();
+    const onRetryCredentials = vi.fn(() => retry.promise);
+
+    renderWithProviders(
+      <AddModelForm {...createTestProps()} credentialsError onRetryCredentials={onRetryCredentials} />,
+    );
+
+    const picker = await screen.findByRole("combobox", { name: "Existing Credentials" });
+    expect(picker).toHaveAccessibleDescription(/failed to load credentials/i);
+    const retryButton = screen.getByRole("button", { name: /retry.*credentials/i });
+    await user.click(retryButton);
+    expect(retryButton).toHaveAttribute("aria-busy", "true");
+    expect(retryButton).toHaveFocus();
+    expect(onRetryCredentials).toHaveBeenCalledOnce();
+
+    retry.resolve();
+    await waitFor(() => expect(retryButton).toHaveAttribute("aria-busy", "false"));
+  });
+
+  it("returns focus to Test Connect after closing failure details", async () => {
     const mockUseAuthorized = vi.mocked(await import("@/app/(dashboard)/hooks/useAuthorized"));
     mockUseAuthorized.default.mockReturnValue(mockAuthorizedUser("proxy_admin", "user-1", true));
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    vi.mocked(testConnectionRequest).mockRejectedValueOnce(new Error("Provider rejected the API key"));
 
     renderWithProviders(<AddModelForm {...createTestProps()} />);
     await screen.findByText("Provider");
@@ -489,12 +525,13 @@ describe("AddModelForm", () => {
     fillApiKey("OpenAI API Key");
     await pickModel(user, "gpt-4");
 
-    await user.click(screen.getByTestId("test-connect-btn"));
+    const testButton = screen.getByTestId("test-connect-btn");
+    await user.click(testButton);
 
     const dialog = await screen.findByRole("dialog");
-    const footer = dialog.querySelector('[data-slot="dialog-footer"]');
-    expect(footer).not.toBeNull();
-    expect(footer!.textContent?.trim()).toBe("Close");
+    expect(within(dialog).getByText("Provider rejected the API key")).toBeInTheDocument();
+    await user.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
+    await waitFor(() => expect(testButton).toHaveFocus());
   });
 
   describe("the enterprise gate on the Team-BYOK switch", () => {
@@ -704,13 +741,13 @@ describe("AddModelForm", () => {
 
     it("blocks model creation when OAuth exchange has no credential", async () => {
       const props = await renderAsAdmin();
-      const errorToast = vi.spyOn(toast, "error");
 
       await userEvent.click(screen.getByRole("button", { name: "Add Model" }));
 
       expect(props.handleOk).not.toHaveBeenCalled();
-      expect(errorToast).toHaveBeenCalledWith("Create or select a credential for this auth type");
-      errorToast.mockRestore();
+      const credentials = screen.getByRole("combobox", { name: "Existing Credentials" });
+      expect(credentials).toHaveAccessibleDescription("Create or select a credential for this auth type");
+      expect(credentials).toHaveFocus();
     });
 
     it("keeps static delegated tokens inline in the model request", async () => {
@@ -831,6 +868,7 @@ describe("AddModelForm", () => {
   describe("Test Connect validates the form the way Add Model does", () => {
     beforeEach(() => {
       vi.mocked(testConnectionRequest).mockClear();
+      vi.mocked(toast.success).mockClear();
     });
 
     const renderForm = async (selectedProvider: Providers = Providers.OpenAI, credentials?: CredentialItem[]) => {
@@ -844,7 +882,8 @@ describe("AddModelForm", () => {
     };
 
     const expectTestRun = async (litellmParams: Record<string, unknown>) => {
-      expect(await screen.findByTestId("connection-success-msg")).toBeInTheDocument();
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Connection test successful!"));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(testConnectionRequest).toHaveBeenCalledWith(
         "test-access-token",
         expect.objectContaining(litellmParams),
@@ -866,6 +905,7 @@ describe("AddModelForm", () => {
 
       await expectBlockedWith("Please enter at least one model.");
       expect(screen.getAllByText("Required")).toHaveLength(2);
+      expect(screen.getByRole("combobox", { name: "Provider" })).toHaveFocus();
     });
 
     it("runs the connection test once provider, auth and model are filled in", async () => {
@@ -897,7 +937,7 @@ describe("AddModelForm", () => {
       await expectBlockedWith("Please enter at least one model.");
     });
 
-    it("runs the connection test for the provider wildcard", async () => {
+    it("explains why the provider wildcard cannot be tested", async () => {
       const { user, clickTestConnect } = await renderForm();
       await pickProvider(user, /OpenAI/);
       await pickModel(user, "All OpenAI Models (Wildcard)");
@@ -905,7 +945,34 @@ describe("AddModelForm", () => {
 
       await clickTestConnect();
 
-      await expectTestRun({ model: "openai/*" });
+      expect(await screen.findByRole("dialog")).toHaveTextContent("Select a specific model to test the connection.");
+      expect(testConnectionRequest).not.toHaveBeenCalled();
+    });
+
+    it("keeps the running test on its button and discards late failure details after switching tabs", async () => {
+      const mockUseAuthorized = vi.mocked(await import("@/app/(dashboard)/hooks/useAuthorized"));
+      mockUseAuthorized.default.mockReturnValue(mockAuthorizedUser("proxy_admin", "user-1", true));
+      const pending = Promise.withResolvers<Awaited<ReturnType<typeof testConnectionRequest>>>();
+      vi.mocked(testConnectionRequest).mockReturnValueOnce(pending.promise);
+      const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+      const props = createTestProps();
+      const { rerender } = renderWithProviders(<AddModelForm {...props} />);
+
+      await pickProvider(user, /OpenAI/);
+      fillApiKey("OpenAI API Key");
+      await pickModel(user, "gpt-4");
+      const testButton = screen.getByRole("button", { name: "Test Connect" });
+      await user.click(testButton);
+      expect(testButton).toHaveAttribute("aria-busy", "true");
+      expect(testButton).toHaveFocus();
+      fireEvent.click(testButton);
+      expect(testConnectionRequest).toHaveBeenCalledOnce();
+
+      rerender(<AddModelForm {...props} isActive={false} />);
+      pending.reject(new Error("Provider rejected the API key"));
+      await waitFor(() => expect(testButton).toHaveAttribute("aria-busy", "false"));
+      rerender(<AddModelForm {...props} />);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
     it("asks for the custom model name before testing a custom model", async () => {
@@ -938,7 +1005,6 @@ describe("AddModelForm", () => {
     });
 
     it("asks for a credential before testing a credential-only auth type", async () => {
-      const errorToast = vi.spyOn(toast, "error");
       const { user, clickTestConnect } = await renderForm(Providers.MICROSOFT_365_COPILOT, [
         {
           credential_name: "copilot-credential",
@@ -951,10 +1017,8 @@ describe("AddModelForm", () => {
       expect(await screen.findByRole("button", { name: "Create credential" })).toBeInTheDocument();
 
       await clickTestConnect();
-      expect(errorToast).toHaveBeenCalledWith("Create or select a credential for this auth type");
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      expect(testConnectionRequest).not.toHaveBeenCalled();
-      errorToast.mockRestore();
+      await expectBlockedWith("Create or select a credential for this auth type");
+      expect(screen.getByRole("combobox", { name: "Existing Credentials" })).toHaveFocus();
 
       await user.click(screen.getByPlaceholderText("Select or search for existing credentials"));
       await user.click(await screen.findByRole("option", { name: "copilot-credential" }));
@@ -1014,7 +1078,7 @@ describe("AddModelForm", () => {
       mockUseAuthorized.default.mockReturnValue(mockAuthorizedUser("proxy_admin", "user-1", true));
       const props = createTestProps();
       const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
-      renderWithProviders(<AddModelForm {...props} />);
+      renderWithProviders(<FormWithControlledAdvancedSettings {...props} />);
       await screen.findByText("Provider");
 
       return {
@@ -1045,6 +1109,22 @@ describe("AddModelForm", () => {
       const values = await mountedValues();
       expect(values.cache_control).toBe(true);
       expect(values.cache_control_injection_points).toEqual([{ location: "message" }]);
+    });
+
+    it("keeps entered pricing when advanced settings are collapsed and omits it when pricing is turned off", async () => {
+      const { user, mountedValues } = await renderWithForm();
+      const advanced = screen.getByRole("button", { name: "Advanced Settings" });
+      await user.click(advanced);
+      await user.click(screen.getByRole("switch", { name: "Custom Pricing" }));
+      await user.type(screen.getByLabelText(/input cost.*token/i), "3.50");
+
+      await user.click(advanced);
+      expect(screen.queryByRole("switch", { name: "Custom Pricing" })).not.toBeInTheDocument();
+      expect(await mountedValues()).toMatchObject({ custom_pricing: true, input_cost_per_token: "3.50" });
+
+      await user.click(advanced);
+      await user.click(screen.getByRole("switch", { name: "Custom Pricing" }));
+      expect(await mountedValues()).not.toHaveProperty("input_cost_per_token");
     });
 
     it("carries an edited role and keeps the index a string, as the antd control did", async () => {

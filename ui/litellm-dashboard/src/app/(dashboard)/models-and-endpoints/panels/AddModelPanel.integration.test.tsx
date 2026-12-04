@@ -1,11 +1,22 @@
 import { useSyncExternalStore } from "react";
-import { act, fireEvent, renderWithProviders, screen, testQueryClient, waitFor, within } from "../../../../../tests/test-utils";
+import {
+  act,
+  fireEvent,
+  renderWithProviders,
+  screen,
+  testQueryClient,
+  waitFor,
+  within,
+} from "../../../../../tests/test-utils";
+import { useQueryStates } from "nuqs";
 import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CredentialItem } from "@/components/networking";
 import { AppLocaleProvider, useAppLocale } from "@/i18n/locale";
 import { providerCatalogKey } from "@/lib/providerCatalog";
+import { toast } from "@/lib/toast";
+import { ADD_MODEL_PREFILL_PARAMS } from "../addModelPrefill";
 import AddModelPanel from "./AddModelPanel";
 
 const modelCreateCall = vi.fn();
@@ -158,6 +169,15 @@ function LocaleSwitchForTest() {
   );
 }
 
+function ModelPrefillForTest() {
+  const [, setPrefill] = useQueryStates(ADD_MODEL_PREFILL_PARAMS);
+  return (
+    <button type="button" onClick={() => void setPrefill({ provider: "openai", litellm_model: "gpt-4o-2024-08-06" })}>
+      Open another model
+    </button>
+  );
+}
+
 const setup = async (searchParams?: string, onUrlUpdate?: OnUrlUpdateFunction) => {
   const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
   renderWithProviders(<AddModelPanel />, { searchParams, onUrlUpdate });
@@ -165,12 +185,12 @@ const setup = async (searchParams?: string, onUrlUpdate?: OnUrlUpdateFunction) =
 
   const openAdvanced = async () => {
     await user.click(screen.getByText("Advanced Settings"));
-    await screen.findByText("Tags");
+    await waitFor(() => expect(screen.getByText("Tags")).toBeVisible());
   };
 
   const closeAdvanced = async () => {
     await user.click(screen.getByText("Advanced Settings"));
-    await waitFor(() => expect(screen.queryByText("Tags")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Tags")).not.toBeVisible());
   };
 
   const fillRequired = async (modelName = "gpt-4o") => {
@@ -276,6 +296,97 @@ describe("AddModelPanel submit payload contract", () => {
     } finally {
       testQueryClient.removeQueries({ queryKey: providerCatalogKey });
       fetch.mockRestore();
+    }
+  });
+
+  it("submits once when the form receives repeated submits and shows loading inside its button", async () => {
+    const { fillRequired } = await setup();
+    await fillRequired();
+    const pending = Promise.withResolvers<unknown>();
+    modelCreateCall.mockReturnValueOnce(pending.promise);
+    const button = screen.getByTestId("add-model-btn");
+    const form = button.closest("form")!;
+
+    act(() => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+
+    await waitFor(() => expect(button).toHaveAttribute("aria-busy", "true"));
+    expect(modelCreateCall).toHaveBeenCalledTimes(1);
+    fireEvent.submit(form);
+    await act(async () => pending.resolve({}));
+    await waitFor(() => expect(button).toHaveAttribute("aria-busy", "false"));
+    expect(modelCreateCall).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports all rejected models together and retries only the remaining aliases", async () => {
+    const success = vi.spyOn(toast, "success");
+    const warning = vi.spyOn(toast, "warning");
+    const modelsKey = ["models", "list", "partial-submit-test"];
+    testQueryClient.setQueryData(modelsKey, { data: [] });
+    mockUseModelCostMap.mockReturnValue({
+      data: {
+        "first-model": { litellm_provider: "openai" },
+        "second-model": { litellm_provider: "openai" },
+        "third-model": { litellm_provider: "openai" },
+      },
+    });
+    modelCreateCall
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new Error("Second model rejected"))
+      .mockRejectedValueOnce(new Error("Third model is unavailable"));
+
+    try {
+      const { user } = await setup("?provider=openai");
+      const picker = await screen.findByPlaceholderText("Select models");
+      await user.click(picker);
+      for (const model of ["first-model", "second-model", "third-model"]) {
+        await user.click(await screen.findByRole("option", { name: model }));
+      }
+      await user.keyboard("{Escape}");
+
+      const auth = screen.getByLabelText("API Key");
+      fireEvent.change(auth, { target: { value: "draft-test-key" } });
+      const secondAlias = screen.getByRole("textbox", { name: "Public Model Name (second-model)" });
+      const button = screen.getByTestId("add-model-btn");
+      fireEvent.change(secondAlias, { target: { value: "" } });
+      await user.click(button);
+      await waitFor(() => expect(secondAlias).toHaveFocus());
+      expect(secondAlias).toHaveAttribute("aria-invalid", "true");
+      expect(secondAlias).toHaveAccessibleDescription("All model mappings must have valid public names");
+      expect(modelCreateCall).not.toHaveBeenCalled();
+
+      fireEvent.change(secondAlias, { target: { value: "second-alias" } });
+      fireEvent.change(screen.getByDisplayValue("third-model"), { target: { value: "third-alias" } });
+      await user.click(button);
+
+      await waitFor(() => expect(screen.queryByDisplayValue("first-model")).not.toBeInTheDocument());
+      expect(screen.getByDisplayValue("second-alias")).toBeInTheDocument();
+      expect(screen.getByDisplayValue("third-alias")).toBeInTheDocument();
+      expect(auth).toHaveValue("draft-test-key");
+      expect(testQueryClient.getQueryState(modelsKey)?.isInvalidated).toBe(true);
+      expect(warning).toHaveBeenCalledTimes(1);
+      expect(warning).toHaveBeenCalledWith("Added 1 of 3 models. 2 models are ready to retry", {
+        description: "second-alias: Second model rejected · third-alias: Third model is unavailable",
+      });
+      expect(success).not.toHaveBeenCalled();
+
+      await user.click(button);
+      await waitFor(() => expect(success).toHaveBeenCalledWith("Added 2 models"));
+      expect(modelCreateCall.mock.calls.map(([, { model_name }]) => model_name)).toEqual([
+        "first-model",
+        "second-alias",
+        "third-alias",
+        "second-alias",
+        "third-alias",
+      ]);
+      expect(screen.queryByDisplayValue("second-alias")).not.toBeInTheDocument();
+      expect(screen.queryByDisplayValue("third-alias")).not.toBeInTheDocument();
+    } finally {
+      success.mockRestore();
+      warning.mockRestore();
+      testQueryClient.removeQueries({ queryKey: modelsKey });
     }
   });
 
@@ -426,7 +537,7 @@ describe("AddModelPanel submit payload contract", () => {
     });
   });
 
-  it("drops a collapsed section's keys and the value typed into it", async () => {
+  it("submits configured advanced settings after the section is collapsed", async () => {
     const { user, openAdvanced, closeAdvanced, fillRequired, submit } = await setup();
     await fillRequired();
     await openAdvanced();
@@ -436,7 +547,7 @@ describe("AddModelPanel submit payload contract", () => {
 
     expect(lastCreatedModel()).toStrictEqual({
       model_name: "gpt-4o",
-      litellm_params: { ...alwaysMounted },
+      litellm_params: { ...alwaysMounted, ...advancedOpenExtras, rpm: 7 },
       model_info: { ...baseModelInfo },
     });
   });
@@ -761,6 +872,45 @@ describe("AddModelPanel prefill from the URL", () => {
       expect(params?.has("provider")).toBe(false);
       expect(params?.has("litellm_model")).toBe(false);
     });
+  });
+
+  it("keeps a new explicit prefill when a previous submission finishes", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    const pending = Promise.withResolvers<unknown>();
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+    credentialFixtures.mockReturnValue([
+      {
+        credential_name: "saved-typesafe",
+        credential_info: { custom_llm_provider: "typesafe" },
+        credential_values: {},
+      },
+    ]);
+    modelCreateCall.mockReturnValueOnce(pending.promise);
+
+    renderWithProviders(
+      <>
+        <ModelPrefillForTest />
+        <AddModelPanel />
+      </>,
+      { searchParams: "?provider=typesafe&litellm_model=typesafe%2Fjev-latest", onUrlUpdate },
+    );
+    expect(await screen.findByDisplayValue("typesafe/jev-latest")).toBeInTheDocument();
+    const credential = screen.getByRole("combobox", { name: "Existing Credentials" });
+    await user.click(credential);
+    await user.click(await screen.findByRole("option", { name: "saved-typesafe" }));
+    expect(credential).toHaveValue("saved-typesafe");
+
+    const submit = screen.getByTestId("add-model-btn");
+    await user.click(submit);
+    await waitFor(() => expect(modelCreateCall).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole("button", { name: "Open another model" }));
+    expect(await screen.findByDisplayValue("gpt-4o-2024-08-06")).toBeInTheDocument();
+    expect(credential).toHaveValue("");
+
+    await act(async () => pending.resolve({}));
+    await waitFor(() => expect(submit).toHaveAttribute("aria-busy", "false"));
+    expect(screen.getByDisplayValue("gpt-4o-2024-08-06")).toBeInTheDocument();
+    expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get("provider")).toBe("openai");
   });
 
   it("leaves the form on its defaults when the provider slug matches no provider, model included", async () => {

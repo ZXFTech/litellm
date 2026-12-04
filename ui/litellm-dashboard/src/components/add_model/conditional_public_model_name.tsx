@@ -1,6 +1,6 @@
 import { useAppLocale, useMessages } from "@/i18n/locale";
 import { addModelMessages } from "./messages";
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useFormContext, useWatch } from "react-hook-form";
 import { DataTable } from "@/components/shared/DataTable";
@@ -15,28 +15,26 @@ import type { AvailableProviderModel } from "./availableModels";
 interface ModelMapping {
   public_name: string;
   litellm_model: string;
+  isCustom?: true;
 }
+
+type MappingRow = ModelMapping & {
+  inputProps: Pick<React.ComponentProps<"input">, "id" | "aria-invalid" | "aria-describedby">;
+};
 
 interface ConditionalPublicModelNameProps {
   readonly discoveredModels?: readonly AvailableProviderModel[];
 }
 
-const sameMappings = (left: readonly ModelMapping[], right: readonly ModelMapping[]): boolean =>
-  left.length === right.length &&
-  left.every(
-    (mapping, index) =>
-      mapping.public_name === right[index].public_name && mapping.litellm_model === right[index].litellm_model,
-  );
+const litellmModelId = (model: string, provider: unknown) => (provider === Providers.Azure ? `azure/${model}` : model);
+const missingPublicName = (mapping: ModelMapping) => !mapping.public_name?.trim();
 
 const modelMappingsRule = (required: string, invalidNames: string) => ({
   validator: async (_: unknown, value: unknown) => {
     if (!value || (value as ModelMapping[]).length === 0) {
       throw new Error(required);
     }
-    const invalidMappings = (value as ModelMapping[]).filter(
-      (mapping) => !mapping.public_name || mapping.public_name.trim() === "",
-    );
-    if (invalidMappings.length > 0) {
+    if ((value as ModelMapping[]).some(missingPublicName)) {
       throw new Error(invalidNames);
     }
   },
@@ -80,7 +78,8 @@ const LiteLLMModelNameHeader = () => {
   );
 };
 
-const PublicNameInput: React.FC<{ readonly index: number; readonly value: string }> = ({ index, value }) => {
+const PublicNameInput: React.FC<{ readonly index: number; readonly mapping: MappingRow }> = ({ index, mapping }) => {
+  const t = useMessages(addModelMessages);
   const form = useFormContext<MountedFormValues>();
   const selectedProvider = useWatch({ control: form.control, name: "custom_llm_provider" });
 
@@ -98,13 +97,20 @@ const PublicNameInput: React.FC<{ readonly index: number; readonly value: string
     const current = (form.getValues("model_mappings") as ModelMapping[]) ?? [];
     form.setValue(
       "model_mappings",
-      current.map((mapping, mappingIndex) =>
-        mappingIndex === index ? { ...mapping, public_name: publicName } : mapping,
-      ),
+      current.map((entry, mappingIndex) => (mappingIndex === index ? { ...entry, public_name: publicName } : entry)),
+      { shouldDirty: true, shouldValidate: form.getFieldState("model_mappings").invalid },
     );
   };
 
-  return <Input value={value} onChange={handleChange} />;
+  return (
+    <Input
+      {...mapping.inputProps}
+      aria-label={`${t("publicModelName")} (${mapping.litellm_model}${mapping.isCustom ? `, ${t("customModelLabel")}` : ""})`}
+      aria-required
+      value={mapping.public_name}
+      onChange={handleChange}
+    />
+  );
 };
 
 /**
@@ -112,12 +118,12 @@ const PublicNameInput: React.FC<{ readonly index: number; readonly value: string
  * declared inside the component as a new element type on every render and remounts the input,
  * which drops focus after each keystroke.
  */
-const columns: ColumnDef<ModelMapping>[] = [
+const columns: ColumnDef<MappingRow>[] = [
   {
     id: "public_name",
     accessorKey: "public_name",
     header: PublicModelNameHeader,
-    cell: ({ row }) => <PublicNameInput index={row.index} value={row.original.public_name} />,
+    cell: ({ row }) => <PublicNameInput index={row.index} mapping={row.original} />,
   },
   {
     id: "litellm_model",
@@ -131,13 +137,17 @@ const ConditionalPublicModelName: React.FC<ConditionalPublicModelNameProps> = ({
   const { locale } = useAppLocale();
   const form = useFormContext<MountedFormValues>();
 
-  const modelValue = useWatch({ control: form.control, name: "model" }) || [];
-  const selectionKey = JSON.stringify(Array.isArray(modelValue) ? modelValue : [modelValue]);
-  const selectedModels = useMemo(() => JSON.parse(selectionKey) as string[], [selectionKey]);
+  const modelValue = useWatch({ control: form.control, name: "model" });
+  const selectedModels = useMemo(() => {
+    if (Array.isArray(modelValue)) return modelValue as string[];
+    if (typeof modelValue === "string" && modelValue) return [modelValue];
+    return [];
+  }, [modelValue]);
   const customModelName = useWatch({ control: form.control, name: "custom_model_name" }) as string | undefined;
+  const previousCustomName = useRef<string | undefined>(undefined);
   const showPublicModelName = !selectedModels.includes("all-wildcard");
   const selectedProvider = useWatch({ control: form.control, name: "custom_llm_provider" });
-  const mappingColumns = useMemo<ColumnDef<ModelMapping>[]>(() => {
+  const mappingColumns = useMemo<ColumnDef<MappingRow>[]>(() => {
     if (discoveredModels === undefined) return columns;
 
     const modelsById = new Map(discoveredModels.map((model) => [model.id, model]));
@@ -168,80 +178,41 @@ const ConditionalPublicModelName: React.FC<ConditionalPublicModelNameProps> = ({
   }, [discoveredModels, selectedProvider, locale, t]);
 
   useEffect(() => {
-    if (customModelName && selectedModels.includes("custom")) {
-      const currentMappings = (form.getValues("model_mappings") as ModelMapping[]) || [];
-      const updatedMappings = currentMappings.map((mapping) => {
-        if (mapping.public_name === "custom" || mapping.litellm_model === "custom") {
-          if (selectedProvider === Providers.Azure) {
-            return {
-              public_name: customModelName,
-              litellm_model: `azure/${customModelName}`,
-            };
-          }
-          return {
-            public_name: customModelName,
-            litellm_model: customModelName,
-          };
-        }
-        return mapping;
-      });
-      if (!sameMappings(currentMappings, updatedMappings)) {
-        form.setValue("model_mappings", updatedMappings);
+    const current = (form.getValues("model_mappings") as ModelMapping[] | undefined) ?? [];
+    const existing = new Map(
+      current.filter((mapping) => !mapping.isCustom).map((mapping) => [mapping.litellm_model, mapping]),
+    );
+    const existingCustom = current.find((mapping) => mapping.isCustom);
+    const oldCustomName = previousCustomName.current ?? "custom";
+    const activeModels = showPublicModelName ? selectedModels : [];
+    const untrackedCustom = (name: string) =>
+      name === "custom" || !activeModels.includes(name)
+        ? existing.get(litellmModelId(name, selectedProvider))
+        : undefined;
+    const next = activeModels.map<ModelMapping>((selection) => {
+      if (selection !== "custom") {
+        const id = litellmModelId(selection, selectedProvider);
+        return existing.get(id) ?? { public_name: selection, litellm_model: id };
       }
+
+      const name = customModelName || selection;
+      const id = litellmModelId(name, selectedProvider);
+      const previous = existingCustom ?? untrackedCustom(name) ?? untrackedCustom(oldCustomName);
+      if (previous?.isCustom && previous.litellm_model === id) return previous;
+      return {
+        public_name:
+          previous && (previous.litellm_model === id || previous.public_name !== oldCustomName)
+            ? previous.public_name
+            : name,
+        litellm_model: id,
+        isCustom: true,
+      };
+    });
+    previousCustomName.current = activeModels.includes("custom") ? customModelName : undefined;
+    if (next.length !== current.length || next.some((mapping, index) => mapping !== current[index])) {
+      form.setValue("model_mappings", next);
     }
-  }, [customModelName, selectedModels, selectedProvider, form]);
-
-  // Initial setup of model mappings when models are selected
-  useEffect(() => {
-    if (selectedModels.length > 0 && !selectedModels.includes("all-wildcard")) {
-      // Check if we already have mappings that match the selected models
-      const currentMappings = (form.getValues("model_mappings") as ModelMapping[]) || [];
-
-      // Only update if the mappings don't exist or don't match the selected models
-      const shouldUpdateMappings =
-        currentMappings.length !== selectedModels.length ||
-        !selectedModels.every((model) =>
-          currentMappings.some((mapping) => {
-            if (model === "custom") {
-              return mapping.litellm_model === "custom" || mapping.litellm_model === customModelName;
-            }
-            if (selectedProvider === Providers.Azure) {
-              return mapping.litellm_model === `azure/${model}`;
-            }
-            return mapping.litellm_model === model;
-          }),
-        );
-
-      if (shouldUpdateMappings) {
-        const mappings = selectedModels.map((model: string) => {
-          if (model === "custom" && customModelName) {
-            if (selectedProvider === Providers.Azure) {
-              return {
-                public_name: customModelName,
-                litellm_model: `azure/${customModelName}`,
-              };
-            }
-            return {
-              public_name: customModelName,
-              litellm_model: customModelName,
-            };
-          }
-          if (selectedProvider === Providers.Azure) {
-            return {
-              public_name: model,
-              litellm_model: `azure/${model}`,
-            };
-          }
-          return {
-            public_name: model,
-            litellm_model: model,
-          };
-        });
-
-        form.setValue("model_mappings", mappings);
-      }
-    }
-  }, [selectedModels, customModelName, selectedProvider, form]);
+  }, [selectedModels, customModelName, selectedProvider, showPublicModelName, form]);
 
   if (!showPublicModelName) return null;
 
@@ -258,14 +229,31 @@ const ConditionalPublicModelName: React.FC<ConditionalPublicModelNameProps> = ({
       rules={{ validate: validatorRules(modelMappingsRule(t("requiredMapping"), t("invalidMappingNames"))) }}
       className="mb-4"
     >
-      {(control) => (
-        <DataTable
-          data={(control.value as ModelMapping[] | undefined) ?? []}
-          columns={mappingColumns}
-          getRowId={(row) => row.litellm_model}
-          size="compact"
-        />
-      )}
+      {(control) => {
+        const mappings = (control.value as ModelMapping[] | undefined) ?? [];
+        const focusIndex = Math.max(0, mappings.findIndex(missingPublicName));
+        const rows = mappings.map<MappingRow>((mapping, index) => {
+          const invalid = control["aria-invalid"] && missingPublicName(mapping);
+          return {
+            ...mapping,
+            inputProps: {
+              id: index === focusIndex ? control.id : undefined,
+              "aria-invalid": invalid || undefined,
+              "aria-describedby": invalid ? control["aria-describedby"] : undefined,
+            },
+          };
+        });
+        return (
+          <DataTable
+            aria-label={t("modelMappings")}
+            aria-describedby={control["aria-describedby"]}
+            data={rows}
+            columns={mappingColumns}
+            getRowId={(row) => (row.isCustom ? "custom" : `model:${row.litellm_model}`)}
+            size="compact"
+          />
+        );
+      }}
     </MountedFormField>
   );
 };

@@ -9,6 +9,8 @@ interface VectorStoreSelectorProps {
   accessToken: string;
   placeholder?: string;
   disabled?: boolean;
+  id?: string;
+  "aria-describedby"?: string;
 }
 
 const VectorStoreSelector: React.FC<VectorStoreSelectorProps> = ({
@@ -18,6 +20,8 @@ const VectorStoreSelector: React.FC<VectorStoreSelectorProps> = ({
   accessToken,
   placeholder = "Select vector stores",
   disabled = false,
+  id,
+  "aria-describedby": ariaDescribedBy,
 }) => {
   const [vectorStores, setVectorStores] = useState<VectorStore[]>([]);
   const [loading, setLoading] = useState(false);
@@ -45,6 +49,8 @@ const VectorStoreSelector: React.FC<VectorStoreSelectorProps> = ({
   return (
     <div className="min-w-0">
       <MultiSelect
+        id={id}
+        aria-describedby={ariaDescribedBy}
         placeholder={placeholder}
         onValueChange={onChange}
         value={value}

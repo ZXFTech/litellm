@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { useMessages } from "@/i18n/locale";
 import { selectCopy } from "@/i18n/selectCopy";
 import {
@@ -24,7 +24,8 @@ export interface MultiSelectOption {
   disabled?: boolean;
 }
 
-interface MultiSelectProps {
+interface MultiSelectProps
+  extends Pick<ComponentProps<"input">, "aria-required" | "aria-invalid" | "aria-describedby"> {
   id?: string;
   options: MultiSelectOption[];
   value?: string[];
@@ -66,6 +67,9 @@ export function MultiSelect({
   allowCustomValues = false,
   descriptionPosition = "below",
   className,
+  "aria-required": ariaRequired,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedBy,
 }: MultiSelectProps) {
   const t = useMessages(selectCopy);
   const prompt = placeholder ?? t("selectOptions");
@@ -128,6 +132,9 @@ export function MultiSelect({
                 placeholder={loading ? t("loading") : prompt}
                 className="min-w-24"
                 aria-label={prompt || undefined}
+                aria-required={ariaRequired}
+                aria-invalid={ariaInvalid}
+                aria-describedby={ariaDescribedBy}
               />
               {canClear(selected) && <ComboboxClear className="ml-auto self-center" aria-label={t("clear")} />}
             </>

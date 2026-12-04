@@ -21,7 +21,8 @@ export interface SearchSelectOption {
   icon?: React.ReactNode;
 }
 
-interface SearchSelectProps {
+interface SearchSelectProps
+  extends Pick<React.AriaAttributes, "aria-label" | "aria-required" | "aria-invalid" | "aria-describedby"> {
   options: SearchSelectOption[];
   value?: string | null;
   onValueChange: (value: string | null) => void;
@@ -31,7 +32,6 @@ interface SearchSelectProps {
   className?: string;
   inputId?: string;
   allowClear?: boolean;
-  "aria-label"?: string;
   id?: string;
 }
 
@@ -52,6 +52,9 @@ export function SearchSelect({
   inputId,
   allowClear = true,
   "aria-label": ariaLabel,
+  "aria-required": ariaRequired,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedBy,
   id,
 }: SearchSelectProps) {
   const t = useMessages(selectCopy);
@@ -73,6 +76,9 @@ export function SearchSelect({
       <ComboboxInput
         id={id ?? inputId}
         aria-label={ariaLabel}
+        aria-required={ariaRequired}
+        aria-invalid={ariaInvalid}
+        aria-describedby={ariaDescribedBy}
         placeholder={placeholder ?? t("select")}
         showClear={allowClear && value != null && value !== ""}
         className={`h-8 w-full text-sm ${className ?? ""}`}

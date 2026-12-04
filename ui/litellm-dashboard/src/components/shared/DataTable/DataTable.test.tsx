@@ -255,6 +255,24 @@ describe("DataTable sorting", () => {
 });
 
 describe("DataTable layout", () => {
+  it("makes a named scroll viewport reachable by keyboard when the table overflows", async () => {
+    const user = userEvent.setup();
+    const scrollWidth = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(400);
+    const clientWidth = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+    const { rerender } = render(<DataTable aria-label="People" data={CHARLIE_ALICE_BOB} columns={nameCellColumns} />);
+    scrollWidth.mockRestore();
+    clientWidth.mockRestore();
+
+    await user.tab();
+    const viewport = screen.getByRole("region", { name: "People" });
+    expect(viewport).toHaveFocus();
+    expect(within(viewport).getByRole("table", { name: "People" })).toBeVisible();
+
+    rerender(<DataTable aria-label="Team members" data={CHARLIE_ALICE_BOB} columns={nameCellColumns} />);
+    expect(screen.getByRole("table", { name: "Team members" })).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Team members" })).not.toBeInTheDocument();
+  });
+
   it("stretches the table to fill the container when resizing is on, so hidden columns leave no right-side gap", () => {
     render(<DataTable data={CHARLIE_ALICE_BOB} columns={nameCellColumns} enableColumnResizing />);
 

@@ -283,6 +283,8 @@ it("opens the complete Add Model form by keyboard and preserves the selected mod
   expect(form.queryByLabelText("API Key")).not.toBeInTheDocument();
   expect(form.getByRole("button", { name: "Test Connect" })).toBeVisible();
   expect(form.getByRole("button", { name: "Add Model" })).toBeVisible();
+  const alias = await form.findByRole("textbox", { name: "Public Model Name (test-claude)" });
+  fireEvent.change(alias, { target: { value: "my-claude-draft" } });
   await user.click(form.getByRole("button", { name: "Advanced Settings" }));
   expect(form.getByRole("switch", { name: "Custom Pricing" })).toBeVisible();
 
@@ -290,11 +292,21 @@ it("opens the complete Add Model form by keyboard and preserves the selected mod
   expect(screen.getByRole("button", { name: "minimax_image/image-01" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.queryByRole("heading", { name: "Add Model" })).not.toBeInTheDocument();
   await waitFor(() => expect(onUrlUpdate.mock.lastCall?.[0].searchParams.toString()).toBe(""));
+
+  await user.click(screen.getByRole("tab", { name: "Add Model" }));
+  expect(form.getByRole("textbox", { name: "Public Model Name (test-claude)" })).toHaveValue("my-claude-draft");
+  expect(form.getByRole("switch", { name: "Custom Pricing" })).toBeVisible();
 });
 
 it("enriches model modalities without adding models missing from the credential's live list", async () => {
   const user = userEvent.setup();
-  renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "api-key-management" } });
+  renderWithProviders(
+    <>
+      <ProviderConfigurationPage />
+      <Toaster />
+    </>,
+    { searchParams: { tab: "api-key-management" } },
+  );
   const form = within(await screen.findByRole("tabpanel", { name: "Add Model" }));
   const fetchModels = form.getByRole("button", { name: "Fetch available models" });
   expect(fetchModels).toBeDisabled();
@@ -303,7 +315,8 @@ it("enriches model modalities without adding models missing from the credential'
   await user.click(await screen.findByRole("option", { name: "saved-deepseek" }));
   expect(form.getByRole("combobox", { name: /^Provider/ })).toHaveValue("DeepSeek");
   await user.click(fetchModels);
-  expect(await form.findByRole("status")).toHaveTextContent("1 model available");
+  const notifications = within(screen.getByRole("region", { name: /Notifications/i }));
+  expect(await notifications.findByText("1 model available")).toBeVisible();
 
   await user.click(form.getByRole("combobox", { name: "Select models" }));
   const option = await screen.findByRole("option", { name: /^deepseek-fixture/ });

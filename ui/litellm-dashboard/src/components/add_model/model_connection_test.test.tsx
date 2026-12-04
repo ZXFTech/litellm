@@ -1,103 +1,113 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { toast } from "@/lib/toast";
 import { testConnectionRequest } from "../networking";
 import { prepareModelAddRequest } from "./handle_add_model_submit";
-import ModelConnectionTest from "./model_connection_test";
+import ModelConnectionTest, { runModelConnectionTests } from "./model_connection_test";
 
 vi.mock("../networking", () => ({ testConnectionRequest: vi.fn() }));
 vi.mock("./handle_add_model_submit", () => ({ prepareModelAddRequest: vi.fn() }));
 
-const preparedRequest = [{ litellmParamsObj: { model: "openai/gpt-4o-mini" }, modelInfoObj: { mode: "chat" } }];
+function deployment(modelName: string, model: string, mode: string) {
+  return { modelName, litellmParamsObj: { model }, modelInfoObj: { mode } };
+}
 
-const finishConnectionTest = async () => {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(300);
-  });
-};
+const chatDeployment = deployment("Support", "provider/support", "chat");
 
 describe("ModelConnectionTest", () => {
   beforeEach(() => {
-    vi.useFakeTimers();
-    vi.clearAllMocks();
-    vi.mocked(prepareModelAddRequest).mockResolvedValue(preparedRequest as never);
+    vi.resetAllMocks();
+    vi.mocked(prepareModelAddRequest).mockResolvedValue([chatDeployment]);
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+  it("tests the prepared model and announces a successful result", async () => {
+    vi.mocked(testConnectionRequest).mockResolvedValue({ status: "success" });
 
-  it("tests the prepared model and shows a successful result", async () => {
-    const onTestComplete = vi.fn();
-    vi.mocked(testConnectionRequest).mockResolvedValue({ status: "success" } as never);
+    const results = await runModelConnectionTests({ model: "support" }, "sk-test", "en");
+    render(<ModelConnectionTest results={results} />);
 
-    render(
-      <ModelConnectionTest
-        formValues={{ model: "gpt-4o-mini" }}
-        accessToken="sk-test"
-        testMode="chat"
-        modelName="GPT-4o mini"
-        onTestComplete={onTestComplete}
-      />,
-    );
-
-    expect(screen.getByText("Testing connection to GPT-4o mini...")).toBeInTheDocument();
-    await finishConnectionTest();
-
-    expect(prepareModelAddRequest).toHaveBeenCalledWith({ model: "gpt-4o-mini" }, "sk-test", null, "en");
+    expect(prepareModelAddRequest).toHaveBeenCalledWith({ model: "support" }, "sk-test", null, "en");
     expect(testConnectionRequest).toHaveBeenCalledWith(
       "sk-test",
-      { model: "openai/gpt-4o-mini" },
-      { mode: "chat" },
+      chatDeployment.litellmParamsObj,
+      chatDeployment.modelInfoObj,
       "chat",
     );
-    expect(screen.getByTestId("connection-success-msg")).toHaveTextContent("Connection to GPT-4o mini successful!");
-    expect(toast.success).toHaveBeenCalledWith("Connection test successful!");
-    expect(onTestComplete).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("connection-success-msg")).toHaveTextContent("Connection to Support successful!");
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith("Connection test successful!");
+  });
+
+  it("tests every selected model, preserving its own mode and reporting a partial result once", async () => {
+    const embedding = deployment("Search", "provider/search", "embedding");
+    const reasoning = deployment("Reasoning", "provider/reasoning", "chat");
+    vi.mocked(prepareModelAddRequest).mockResolvedValue([chatDeployment, embedding, reasoning]);
+    vi.mocked(testConnectionRequest)
+      .mockResolvedValueOnce({ status: "success" })
+      .mockRejectedValueOnce(new Error("Provider unavailable"))
+      .mockResolvedValueOnce({ status: "success" });
+
+    const results = await runModelConnectionTests({}, "sk-test", "en");
+    render(<ModelConnectionTest results={results} />);
+
+    expect(testConnectionRequest).toHaveBeenCalledTimes(3);
+    expect(testConnectionRequest).toHaveBeenNthCalledWith(
+      2,
+      "sk-test",
+      embedding.litellmParamsObj,
+      embedding.modelInfoObj,
+      "embedding",
+    );
+    expect(testConnectionRequest).toHaveBeenNthCalledWith(
+      3,
+      "sk-test",
+      reasoning.litellmParamsObj,
+      reasoning.modelInfoObj,
+      "chat",
+    );
+    expect(screen.getByText("Connection to Support successful!")).toBeInTheDocument();
+    expect(screen.getByText("Connection to Search failed")).toBeInTheDocument();
+    expect(screen.getByText("Provider unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Connection to Reasoning successful!")).toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.warning).toHaveBeenCalledExactlyOnceWith("Connection tests completed. 2 succeeded, 1 failed.");
   });
 
   it("shows a cleaned provider error, request details, and copies the curl command", async () => {
-    const writeText = vi.fn();
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText");
     vi.mocked(testConnectionRequest).mockResolvedValue({
       status: "error",
       result: {
         error: "litellm.AuthenticationError: invalid api key stack trace: hidden",
         raw_request_typed_dict: {
           raw_request_api_base: "https://api.example.test/v1/chat/completions",
-          raw_request_body: { model: "gpt-4o-mini" },
-          raw_request_headers: { Authorization: "Bearer test" },
+          raw_request_body: { model: "support" },
+          raw_request_headers: { Authorization: "Bearer ********" },
         },
       },
-    } as never);
+    });
 
-    render(
-      <ModelConnectionTest
-        formValues={{ model: "gpt-4o-mini" }}
-        accessToken="sk-test"
-        testMode="chat"
-        modelName="GPT-4o mini"
-      />,
-    );
-    await finishConnectionTest();
+    const results = await runModelConnectionTests({}, "sk-test", "en");
+    render(<ModelConnectionTest results={results} />);
 
-    expect(screen.getByTestId("connection-failure-msg")).toHaveTextContent("Connection to GPT-4o mini failed");
+    expect(screen.getByTestId("connection-failure-msg")).toHaveTextContent("Connection to Support failed");
     expect(screen.getByText("invalid api key")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Show Details" }));
+    await user.click(screen.getByRole("button", { name: "Show Details" }));
     expect(screen.getByText("Troubleshooting Details")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Copy to Clipboard/ }));
+    await user.click(screen.getByRole("button", { name: /Copy to Clipboard/ }));
 
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining("https://api.example.test/v1/chat/completions"));
     expect(toast.success).toHaveBeenCalledWith("Copied to clipboard");
   });
 
-  it("asks for the required fields instead of crashing when nothing could be prepared", async () => {
-    vi.mocked(prepareModelAddRequest).mockResolvedValue([] as never);
+  it("asks for the required fields when nothing could be prepared", async () => {
+    vi.mocked(prepareModelAddRequest).mockResolvedValue([]);
 
-    render(<ModelConnectionTest formValues={{}} accessToken="sk-test" testMode="chat" />);
-    await finishConnectionTest();
+    const results = await runModelConnectionTests({}, "sk-test", "en");
+    render(<ModelConnectionTest results={results} />);
 
     expect(screen.getByTestId("connection-failure-msg")).toHaveTextContent("Connection to this model failed");
     expect(
@@ -107,12 +117,22 @@ describe("ModelConnectionTest", () => {
   });
 
   it("shows a preparation failure without sending a connection request", async () => {
-    vi.mocked(prepareModelAddRequest).mockResolvedValue(null as never);
+    vi.mocked(prepareModelAddRequest).mockResolvedValue(null);
 
-    render(<ModelConnectionTest formValues={{}} accessToken="sk-test" testMode="chat" />);
-    await finishConnectionTest();
+    const results = await runModelConnectionTests({}, "sk-test", "en");
+    render(<ModelConnectionTest results={results} />);
 
     expect(screen.getByText("Failed to prepare model data. Please check your form inputs.")).toBeInTheDocument();
+    expect(testConnectionRequest).not.toHaveBeenCalled();
+  });
+
+  it("asks for a concrete model before probing a wildcard deployment", async () => {
+    vi.mocked(prepareModelAddRequest).mockResolvedValue([deployment("All models", "provider/*", "chat")]);
+
+    const results = await runModelConnectionTests({}, "sk-test", "en");
+    render(<ModelConnectionTest results={results} />);
+
+    expect(screen.getByText("Select a specific model to test the connection.")).toBeInTheDocument();
     expect(testConnectionRequest).not.toHaveBeenCalled();
   });
 });

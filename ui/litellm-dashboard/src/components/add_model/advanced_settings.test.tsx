@@ -1,4 +1,5 @@
 import { act, fireEvent, render, waitFor, screen } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MountedFormHost } from "../../../tests/mounted-form-host";
 import AdvancedSettings from "./advanced_settings";
@@ -11,18 +12,22 @@ vi.mock("@/app/(dashboard)/hooks/uiSettings/usePtuCostAttributionEnabled", () =>
 
 const PTU_LABELS = ["PTU Count", "Calculated Cost per PTU / Hour (USD)", "PTU Effective From (UTC)"];
 
-const renderAdvancedSettings = () =>
-  render(
+function ControlledAdvancedSettings() {
+  const [open, setOpen] = useState(false);
+  return (
     <MountedFormHost>
       <AdvancedSettings
-        showAdvancedSettings={true}
-        setShowAdvancedSettings={() => {}}
+        showAdvancedSettings={open}
+        setShowAdvancedSettings={setOpen}
         guardrailsList={[]}
         tagsList={{}}
         accessToken="test-token"
       />
-    </MountedFormHost>,
+    </MountedFormHost>
   );
+}
+
+const renderAdvancedSettings = () => render(<ControlledAdvancedSettings />);
 
 describe("AdvancedSettings", () => {
   beforeEach(() => {

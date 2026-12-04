@@ -620,9 +620,31 @@ export function DataTable<TData extends RowData, TValue>(props: DataTableProps<T
     toolbar,
     paginationSlot,
     footer,
+    "aria-label": label,
+    "aria-describedby": describedBy,
   } = resolved;
 
   const table = useDataTableInstance(resolved);
+  const scrollerRef = React.useRef<HTMLDivElement>(null);
+  const tableRef = React.useRef<HTMLTableElement>(null);
+  const [scrollable, setScrollable] = useState(false);
+
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    const tableElement = tableRef.current;
+    if (!label || !scroller || !tableElement || typeof ResizeObserver === "undefined") return;
+
+    const checkOverflow = () =>
+      setScrollable(
+        scroller.scrollWidth > scroller.clientWidth + 1 || scroller.scrollHeight > scroller.clientHeight + 1,
+      );
+    checkOverflow();
+    const observer = new ResizeObserver(checkOverflow);
+    observer.observe(scroller);
+    observer.observe(tableElement);
+    return () => observer.disconnect();
+  }, [label]);
+  const namedScroller = Boolean(label) && scrollable;
 
   const rows = table.getRowModel().rows;
   const visibleColumnCount = table.getVisibleLeafColumns().length;
@@ -692,10 +714,24 @@ export function DataTable<TData extends RowData, TValue>(props: DataTableProps<T
         {toolbar !== undefined && <div className="shrink-0 border-b border-border px-4 py-3">{toolbar(table)}</div>}
         <div
           data-testid="data-table-scroller"
-          className={dataTableScroller({ sticky: stickyHeader, fill: fillHeight, stretchEmpty })}
+          ref={scrollerRef}
+          role={namedScroller ? "region" : undefined}
+          aria-label={namedScroller ? label : undefined}
+          tabIndex={namedScroller ? 0 : undefined}
+          className={cn(
+            dataTableScroller({ sticky: stickyHeader, fill: fillHeight, stretchEmpty }),
+            label && "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+          )}
           style={maxBodyHeight !== undefined ? { maxHeight: maxBodyHeight } : undefined}
         >
-          <TableRoot className={dataTableTable({ resizable: enableColumnResizing, stretchEmpty })} style={tableStyle}>
+          <TableRoot
+            ref={tableRef}
+            aria-label={label}
+            aria-describedby={describedBy}
+            className={dataTableTable({ resizable: enableColumnResizing, stretchEmpty })}
+            style={tableStyle}
+            containerProps={label ? { className: "overflow-visible" } : undefined}
+          >
             <TableHeader data-testid="data-table-head" className={dataTableHeader({ sticky: stickyHeader })}>
               {table.getHeaderGroups().map((headerGroup) => (
                 <TableRow key={headerGroup.id} className="bg-muted/50">

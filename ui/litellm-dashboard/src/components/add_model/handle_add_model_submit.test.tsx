@@ -54,6 +54,39 @@ describe("prepareModelAddRequest", () => {
     expect(deployment.litellmParamsObj.custom_llm_provider).toBe("petals");
   });
 
+  it.each([
+    { cacheRead: "", expectedCacheRead: 2 / 1_000_000 },
+    { cacheRead: "0", expectedCacheRead: 0 },
+  ])("uses the same normalized prices for every deployment and every attempt", async ({ cacheRead, expectedCacheRead }) => {
+    const formValues = Object.freeze({
+      model: ["first-model", "second-model", "custom"],
+      model_mappings: [
+        { public_name: "First", litellm_model: "first-model" },
+        { public_name: "Second", litellm_model: "second-model" },
+        { public_name: "Custom", litellm_model: "custom-upstream" },
+      ],
+      custom_model_name: "custom-upstream",
+      input_cost_per_token: "2",
+      output_cost_per_token: "5",
+      cache_read_input_token_cost: cacheRead,
+      cache_creation_input_token_cost: "3",
+      input_cost_per_second: "7",
+    });
+
+    const firstAttempt = await prepareModelAddRequest(formValues, "token", null);
+    expect(await prepareModelAddRequest(formValues, "token", null)).toEqual(firstAttempt);
+    expect(firstAttempt?.map(({ litellmParamsObj }) => litellmParamsObj)).toEqual(
+      formValues.model_mappings.map(({ litellm_model }) => ({
+        model: litellm_model,
+        input_cost_per_token: 2 / 1_000_000,
+        output_cost_per_token: 5 / 1_000_000,
+        cache_read_input_token_cost: expectedCacheRead,
+        cache_creation_input_token_cost: 3 / 1_000_000,
+        input_cost_per_second: 7,
+      })),
+    );
+  });
+
   it("sends the backend's own slug for a provider whose key is spelled differently in provider_map", async () => {
     const formValues = {
       model_mappings: [{ public_name: "Composer", litellm_model: "cursor/composer-1" }],
@@ -148,12 +181,12 @@ describe("prepareModelAddRequest", () => {
     ["Petals", "petals/*"],
   ])("composes wildcard names for the all-model selection", async (custom_llm_provider, wildcardModel) => {
     const formValues = {
-      model_mappings: [],
+      model_mappings: Object.freeze([]),
       model: "all-wildcard",
       custom_llm_provider,
     };
 
-    const deployments = await prepareModelAddRequest({ ...formValues }, "token", null);
+    const deployments = await prepareModelAddRequest(formValues, "token", null);
 
     expect(deployments).toHaveLength(1);
     const [deployment] = deployments!;

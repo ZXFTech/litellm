@@ -37,84 +37,6 @@ const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
     selectedProvider === Providers.OpenAI_Compatible ||
     selectedProvider === Providers.Ollama;
 
-  const handleModelChange = (value: string | string[]) => {
-    // Ensure value is always treated as an array
-    const values = Array.isArray(value) ? value : [value];
-
-    // If "all-wildcard" is selected, clear the model_name field
-    if (values.includes("all-wildcard")) {
-      form.setValue("model_name", undefined);
-      form.setValue("model_mappings", []);
-    } else {
-      // Get current model value to check if we need to update
-      const currentModel = form.getValues("model");
-
-      // Only update if the value has actually changed
-      if (JSON.stringify(currentModel) !== JSON.stringify(values)) {
-        // Create mappings first
-        const mappings = values.map((model) => {
-          if (selectedProvider === Providers.Azure) {
-            return {
-              public_name: model,
-              litellm_model: `azure/${model}`,
-            };
-          }
-          return {
-            public_name: model,
-            litellm_model: model,
-          };
-        });
-
-        // Update both fields in one call to reduce re-renders
-        form.setValue("model", values);
-        form.setValue("model_mappings", mappings);
-      }
-    }
-  };
-
-  const handleAzureDeploymentNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const deploymentName = e.target.value;
-
-    // Create mapping with Azure-specific format
-    const mappings = deploymentName
-      ? [
-          {
-            public_name: deploymentName,
-            litellm_model: `azure/${deploymentName}`,
-          },
-        ]
-      : [];
-
-    // Update both fields
-    form.setValue("model", deploymentName);
-    form.setValue("model_mappings", mappings);
-  };
-
-  // Handle custom model name changes
-  const handleCustomModelNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const customName = e.target.value;
-
-    // Immediately update the model mappings
-    const currentMappings = (form.getValues("model_mappings") as any[]) || [];
-    const updatedMappings = currentMappings.map((mapping: any) => {
-      if (mapping.public_name === "custom" || mapping.litellm_model === "custom") {
-        if (selectedProvider === Providers.Azure) {
-          return {
-            public_name: customName,
-            litellm_model: `azure/${customName}`,
-          };
-        }
-        return {
-          public_name: customName,
-          litellm_model: customName,
-        };
-      }
-      return mapping;
-    });
-
-    form.setValue("model_mappings", updatedMappings);
-  };
-
   return (
     <>
       <MountedFormField
@@ -145,7 +67,7 @@ const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
               value={pickedModels}
               onValueChange={(value: string[]) => {
                 control.onChange(value);
-                handleModelChange(value);
+                if (value.includes("all-wildcard")) form.setValue("model_name", undefined);
               }}
               options={[
                 {
@@ -159,18 +81,19 @@ const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
                 ...modelOptions,
               ]}
               className="w-full"
+              aria-required={control["aria-required"]}
+              aria-invalid={control["aria-invalid"]}
+              aria-describedby={control["aria-describedby"]}
             />
           ) : (
             <Input
               id={control.id}
               value={(control.value as string | undefined) ?? ""}
-              onChange={(event) => {
-                control.onChange(event);
-                if (selectedProvider === Providers.Azure) {
-                  handleAzureDeploymentNameChange(event);
-                }
-              }}
+              onChange={control.onChange}
               onBlur={control.onBlur}
+              aria-required={control["aria-required"]}
+              aria-invalid={control["aria-invalid"]}
+              aria-describedby={control["aria-describedby"]}
               placeholder={selectedProvider === null ? t("providerFirst") : getPlaceholder(selectedProvider)}
             />
           );
@@ -187,13 +110,14 @@ const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
           {(control) => (
             <Input
               id={control.id}
+              aria-label={t("customModelLabel")}
+              aria-required={control["aria-required"]}
+              aria-invalid={control["aria-invalid"]}
+              aria-describedby={control["aria-describedby"]}
               value={(control.value as string | undefined) ?? ""}
               onBlur={control.onBlur}
               placeholder={selectedProvider === Providers.Azure ? t("enterAzureName") : t("enterCustomModel")}
-              onChange={(event) => {
-                control.onChange(event);
-                handleCustomModelNameChange(event);
-              }}
+              onChange={control.onChange}
             />
           )}
         </MountedFormField>

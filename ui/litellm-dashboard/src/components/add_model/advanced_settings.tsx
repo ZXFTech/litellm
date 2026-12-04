@@ -1,6 +1,7 @@
 import { useMessages } from "@/i18n/locale";
 import { addModelMessages } from "./messages";
 import React from "react";
+import { useWatch } from "react-hook-form";
 import { MultiSelect } from "@/components/shared/MultiSelect";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -10,6 +11,7 @@ import { ChevronDown, Info } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { FieldDescription } from "@/components/ui/field";
 import { Team } from "../key_team_helpers/key_list";
 import { validatorRules } from "../common_components/formRules";
 import { labelWithHint } from "@/components/shared/form/LabelWithHint";
@@ -71,38 +73,31 @@ const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
     deps: [PTU_COUNT_FIELD],
     validate: validatorRules({ validator: validateNumber }, ptuNoUsageCostRule(PTU_COUNT_FIELD)),
   };
-  const [customPricing, setCustomPricing] = React.useState(false);
-  const [pricingModel, setPricingModel] = React.useState<"per_token" | "per_second">("per_token");
-  const [showCacheControl, setShowCacheControl] = React.useState(false);
+  const [hasOpened, setHasOpened] = React.useState(showAdvancedSettings);
+  const [customPricing, pricingModel, cacheControl] = useWatch({
+    name: ["custom_pricing", "pricing_model", "cache_control"],
+  });
   const ptuCostAttributionEnabled = usePtuCostAttributionEnabled();
-
-  const handlePricingModelChange =
-    (onChange: (value: string) => void) =>
-    (value: "per_token" | "per_second" | null): void => {
-      if (value === null) return;
-      onChange(value);
-      setPricingModel(value);
-    };
 
   return (
     <>
-      <Collapsible className="mt-2 mb-4 overflow-hidden rounded-lg border">
-        <CollapsibleTrigger className="group/section flex w-full items-center justify-between px-4 py-3 text-left">
+      <Collapsible
+        className="mt-2 mb-4"
+        open={showAdvancedSettings}
+        onOpenChange={(open) => {
+          if (open) setHasOpened(true);
+          setShowAdvancedSettings(open);
+        }}
+      >
+        <CollapsibleTrigger className="group/section flex w-full items-center justify-between py-3 text-left">
           <b>{t("advancedSettings")}</b>
           <ChevronDown className="size-5 shrink-0 text-muted-foreground transition-transform group-data-[panel-open]/section:rotate-180" />
         </CollapsibleTrigger>
-        <CollapsibleContent className="px-4 pb-3">
+        <CollapsibleContent keepMounted={hasOpened || showAdvancedSettings} className="pb-3">
           <div className="rounded-lg">
             <MountedFormField name="custom_pricing" label={t("customPricing")} className="mb-4">
               {(control) => (
-                <Switch
-                  id={control.id}
-                  checked={control.value === true}
-                  onCheckedChange={(checked) => {
-                    control.onChange(checked);
-                    setCustomPricing(checked);
-                  }}
-                />
+                <Switch id={control.id} checked={control.value === true} onCheckedChange={control.onChange} />
               )}
             </MountedFormField>
 
@@ -128,6 +123,8 @@ const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
             >
               {(control) => (
                 <VectorStoreSelector
+                  id={control.id}
+                  aria-describedby={control["aria-describedby"]}
                   onChange={control.onChange}
                   value={control.value as string[] | undefined}
                   accessToken={accessToken}
@@ -159,6 +156,7 @@ const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
               {(control) => (
                 <MultiSelect
                   id={control.id}
+                  aria-describedby={control["aria-describedby"]}
                   placeholder={t("guardrailsPlaceholder")}
                   emptyText={t("guardrailsEmpty")}
                   value={(control.value as string[] | undefined) ?? []}
@@ -204,10 +202,8 @@ const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
                 >
                   {(control) => (
                     <Input
-                      id={control.id}
+                      {...control}
                       value={(control.value as string | undefined) ?? ""}
-                      onChange={control.onChange}
-                      onBlur={control.onBlur}
                       placeholder={t("ptuCountExample")}
                     />
                   )}
@@ -228,10 +224,8 @@ const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
                 >
                   {(control) => (
                     <Input
-                      id={control.id}
+                      {...control}
                       value={(control.value as string | undefined) ?? ""}
-                      onChange={control.onChange}
-                      onBlur={control.onBlur}
                       placeholder={t("ptuHourlyExample")}
                     />
                   )}
@@ -249,14 +243,7 @@ const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
                   }}
                   className="mb-4"
                 >
-                  {(control) => (
-                    <UtcDateTimeInput
-                      id={control.id}
-                      value={control.value as Dayjs | null}
-                      onChange={control.onChange}
-                      onBlur={control.onBlur}
-                    />
-                  )}
+                  {(control) => <UtcDateTimeInput {...control} value={control.value as Dayjs | null} />}
                 </MountedFormField>
 
                 <MountedFormField
@@ -268,26 +255,21 @@ const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
                   }}
                   className="mb-4"
                 >
-                  {(control) => (
-                    <UtcDateTimeInput
-                      id={control.id}
-                      value={control.value as Dayjs | null}
-                      onChange={control.onChange}
-                      onBlur={control.onBlur}
-                    />
-                  )}
+                  {(control) => <UtcDateTimeInput {...control} value={control.value as Dayjs | null} />}
                 </MountedFormField>
               </>
             )}
 
-            {customPricing && (
-              <div className="ml-6 pl-4 border-l-2 border-border">
+            {customPricing === true && (
+              <div className="sm:ms-6">
                 <MountedFormField name="pricing_model" label={t("pricingModel")} className="mb-4">
                   {(control) => (
                     <Select
                       items={pricingModelItems}
                       value={(control.value as "per_token" | "per_second" | undefined) ?? "per_token"}
-                      onValueChange={handlePricingModelChange(control.onChange)}
+                      onValueChange={(value) => {
+                        if (value !== null) control.onChange(value);
+                      }}
                     >
                       <SelectTrigger id={control.id} onBlur={control.onBlur} className="w-full">
                         <SelectValue />
@@ -303,7 +285,7 @@ const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
                   )}
                 </MountedFormField>
 
-                {pricingModel === "per_token" ? (
+                {pricingModel !== "per_second" ? (
                   <>
                     <MountedFormField
                       name="input_cost_per_token"
@@ -311,14 +293,7 @@ const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
                       rules={usageCostRules}
                       className="mb-4"
                     >
-                      {(control) => (
-                        <Input
-                          id={control.id}
-                          value={(control.value as string | undefined) ?? ""}
-                          onChange={control.onChange}
-                          onBlur={control.onBlur}
-                        />
-                      )}
+                      {(control) => <Input {...control} value={(control.value as string | undefined) ?? ""} />}
                     </MountedFormField>
                     <MountedFormField
                       name="output_cost_per_token"
@@ -326,14 +301,7 @@ const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
                       rules={usageCostRules}
                       className="mb-4"
                     >
-                      {(control) => (
-                        <Input
-                          id={control.id}
-                          value={(control.value as string | undefined) ?? ""}
-                          onChange={control.onChange}
-                          onBlur={control.onBlur}
-                        />
-                      )}
+                      {(control) => <Input {...control} value={(control.value as string | undefined) ?? ""} />}
                     </MountedFormField>
                     <MountedFormField
                       name="cache_read_input_token_cost"
@@ -343,10 +311,8 @@ const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
                     >
                       {(control) => (
                         <Input
-                          id={control.id}
+                          {...control}
                           value={(control.value as string | undefined) ?? ""}
-                          onChange={control.onChange}
-                          onBlur={control.onBlur}
                           placeholder={t("cacheCostPlaceholder")}
                         />
                       )}
@@ -359,10 +325,8 @@ const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
                     >
                       {(control) => (
                         <Input
-                          id={control.id}
+                          {...control}
                           value={(control.value as string | undefined) ?? ""}
-                          onChange={control.onChange}
-                          onBlur={control.onBlur}
                           placeholder={t("cacheCostPlaceholder")}
                         />
                       )}
@@ -375,14 +339,7 @@ const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
                     rules={usageCostRules}
                     className="mb-4"
                   >
-                    {(control) => (
-                      <Input
-                        id={control.id}
-                        value={(control.value as string | undefined) ?? ""}
-                        onChange={control.onChange}
-                        onBlur={control.onBlur}
-                      />
-                    )}
+                    {(control) => <Input {...control} value={(control.value as string | undefined) ?? ""} />}
                   </MountedFormField>
                 )}
               </div>
@@ -417,18 +374,11 @@ const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
               className="mb-4"
             >
               {(control) => (
-                <Switch
-                  id={control.id}
-                  checked={control.value === true}
-                  onCheckedChange={(checked) => {
-                    control.onChange(checked);
-                    setShowCacheControl(checked);
-                  }}
-                />
+                <Switch id={control.id} checked={control.value === true} onCheckedChange={control.onChange} />
               )}
             </MountedFormField>
 
-            {showCacheControl && (
+            {cacheControl === true && (
               <MountedFormField name="cache_control_injection_points" defaultValue={[NEW_CACHE_CONTROL_POINT]} bare>
                 {(control) => (
                   <CacheControlInjectionPoints
@@ -445,33 +395,29 @@ const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
               rules={{ validate: validatorRules({ validator: formItemValidateJSON }) }}
             >
               {(control) => (
-                <Textarea
-                  id={control.id}
-                  value={(control.value as string | undefined) ?? ""}
-                  onChange={control.onChange}
-                  onBlur={control.onBlur}
-                  rows={4}
-                  placeholder='{
+                <>
+                  <Textarea
+                    {...control}
+                    aria-describedby={[control["aria-describedby"], "litellm-params-description"]
+                      .filter(Boolean)
+                      .join(" ")}
+                    value={(control.value as string | undefined) ?? ""}
+                    rows={4}
+                    placeholder='{
                   "rpm": 100,
                   "timeout": 0,
                   "stream_timeout": 0
                 }'
-                />
+                  />
+                  <FieldDescription id="litellm-params-description">
+                    {t("liteLLMParamsJSON")}{" "}
+                    <a href="https://docs.litellm.ai/docs/completion/input" target="_blank" rel="noopener noreferrer">
+                      {t("completionCall")}
+                    </a>
+                  </FieldDescription>
+                </>
               )}
             </MountedFormField>
-            <div className="grid grid-cols-24 mb-4">
-              <p className="col-start-11 col-span-10 text-muted-foreground text-sm">
-                {t("liteLLMParamsJSON")}{" "}
-                <a
-                  href="https://docs.litellm.ai/docs/completion/input"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary underline-offset-4 hover:underline"
-                >
-                  {t("completionCall")}
-                </a>
-              </p>
-            </div>
             <MountedFormField
               name="model_info_params"
               label={labelWithHint(t("modelInfo"), t("modelInfoHint"))}
@@ -480,10 +426,8 @@ const AdvancedSettings: React.FC<AdvancedSettingsProps> = ({
             >
               {(control) => (
                 <Textarea
-                  id={control.id}
+                  {...control}
                   value={(control.value as string | undefined) ?? ""}
-                  onChange={control.onChange}
-                  onBlur={control.onBlur}
                   rows={4}
                   placeholder='{
                   "mode": "chat"

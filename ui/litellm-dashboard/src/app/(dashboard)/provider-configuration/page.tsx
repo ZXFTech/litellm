@@ -18,6 +18,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useUrlTab } from "@/hooks/useUrlTab";
+import { useVisitedTabs } from "@/hooks/useVisitedTabs";
 import { useAppLocale } from "@/i18n/locale";
 import { canCreateModels } from "@/utils/modelPermissions";
 import { internalUserRoles, isProxyAdminRole } from "@/utils/roles";
@@ -297,6 +298,7 @@ export default function ProviderConfigurationPage() {
     return PARAMETERS_TAB;
   };
   const activeTab = allowedTab(requestedTab);
+  const { onTabChange: recordTab, hasVisited } = useVisitedTabs(activeTab);
   const providers = useProviderFields();
   const catalog = useQuery({
     queryKey: ["provider-configuration", "catalog", userId],
@@ -324,6 +326,7 @@ export default function ProviderConfigurationPage() {
   const handleTabChange = (tab: string) => {
     setRequestedTab(allowedTab(tab));
     if (activeTab === API_KEY_TAB && tab !== API_KEY_TAB) {
+      recordTab(API_KEY_TAB);
       void setPrefillParams(null);
     }
   };
@@ -427,8 +430,8 @@ export default function ProviderConfigurationPage() {
           )}
         </TabsContent>
         {canCreate && (
-          <TabsContent value={API_KEY_TAB} className="pt-4">
-            <AddModelPanel hideInlineApiKey />
+          <TabsContent value={API_KEY_TAB} className="pt-4" keepMounted={hasVisited(API_KEY_TAB)}>
+            <AddModelPanel hideInlineApiKey isActive={activeTab === API_KEY_TAB} />
           </TabsContent>
         )}
         {canManageProviders && (
