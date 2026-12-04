@@ -5,7 +5,6 @@ import { useCredentials } from "@/app/(dashboard)/hooks/credentials/useCredentia
 import { useProviderFields } from "@/app/(dashboard)/hooks/providers/useProviderFields";
 import { Button } from "@/components/ui/button";
 import { ButtonFeedbackIcon } from "@/components/ui/button-feedback-icon";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -95,6 +94,7 @@ function ProviderDetails({
 }) {
   const labels = managementCopy[language];
   const queryClient = useQueryClient();
+  const sectionId = useId();
   const upstreamHelpId = useId();
   const [modelEditor, setModelEditor] = useState<"new" | CatalogModelDetails | null>(null);
   const modelsKey = [...providerCatalogKey, "models", userId, profile.id] as const;
@@ -165,9 +165,11 @@ function ProviderDetails({
 
   return (
     <>
-      <Card>
-        <CardHeader className="flex flex-wrap items-start justify-between gap-3">
-          <CardTitle>{profile.name}</CardTitle>
+      <section aria-labelledby={`${sectionId}-provider`} className="min-w-0 space-y-4">
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <h2 id={`${sectionId}-provider`} className="text-base font-medium">
+            {profile.name}
+          </h2>
           <div className="flex max-w-full flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={(event) => onEdit(event.currentTarget)}>
               {labels.editProvider}
@@ -197,8 +199,8 @@ function ProviderDetails({
               </span>
             </Button>
           </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
+        </header>
+        <div className="space-y-3">
           <dl className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
             <div>
               <dt className="text-muted-foreground">{labels.apiBase}</dt>
@@ -218,18 +220,18 @@ function ProviderDetails({
             </div>
           </dl>
           {!profile.credential_name && <p className="text-sm text-muted-foreground">{labels.syncRequiresCredential}</p>}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader className="flex flex-wrap items-start justify-between gap-3">
-          <CardTitle>{labels.models}</CardTitle>
+        </div>
+      </section>
+      <section className="min-w-0 space-y-4">
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <h2 className="text-base font-medium">{labels.models}</h2>
           <Button type="button" variant="outline" disabled={modelsDenied} onClick={() => setModelEditor("new")}>
             {labels.addModel}
           </Button>
-        </CardHeader>
-        <CardContent>
+        </header>
+        <div>
           <CatalogTable label={labels.models} busy={models.isFetching}>
-            <TableHeader className="sticky top-0 z-10 bg-card">
+            <TableHeader className="sticky top-0 z-10 bg-background">
               <TableRow>
                 <TableHead>{labels.modelId}</TableHead>
                 <TableHead>{labels.mode}</TableHead>
@@ -301,8 +303,8 @@ function ProviderDetails({
           {models.isSuccess && models.data.length === 0 && (
             <p className="px-2 py-3 text-sm text-muted-foreground">{labels.noModels}</p>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
       {modelEditor && !modelsDenied && (
         <CatalogModelEditor
           key={modelEditor === "new" ? "new" : modelEditor.id}
@@ -313,13 +315,11 @@ function ProviderDetails({
           onSaved={() => setModelEditor(null)}
         />
       )}
-      <Card>
-        <CardHeader>
-          <CardTitle>{labels.history}</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <section className="min-w-0 space-y-4">
+        <h2 className="text-base font-medium">{labels.history}</h2>
+        <div>
           <CatalogTable label={labels.history} busy={history.isFetching}>
-            <TableHeader className="sticky top-0 z-10 bg-card">
+            <TableHeader className="sticky top-0 z-10 bg-background">
               <TableRow>
                 <TableHead>{labels.requested}</TableHead>
                 <TableHead>{labels.trigger}</TableHead>
@@ -355,8 +355,8 @@ function ProviderDetails({
           {history.isSuccess && history.data.length === 0 && (
             <p className="px-2 py-3 text-sm text-muted-foreground">{labels.noRuns}</p>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
     </>
   );
 }
@@ -391,57 +391,55 @@ export default function ProviderManagementPanel({
   }
 
   return (
-    <div className="space-y-5">
-      <Card>
-        <CardContent className="space-y-3">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="space-y-2">
-              <label htmlFor="managed-provider" className="block text-sm font-medium">
-                {labels.providers}
-              </label>
-              <Select
-                items={providerChoices}
-                value={selected?.id ?? null}
-                disabled={!providerChoices.length}
-                onValueChange={(value) => {
-                  if (value === null) return;
-                  onSelect(value);
-                  setEditor(null);
-                }}
-              >
-                <SelectTrigger id="managed-provider" className="w-full sm:w-72">
-                  <SelectValue placeholder={labels.select} />
-                </SelectTrigger>
-                <SelectContent>
-                  {providerChoices.map(({ value, label }) => (
-                    <SelectItem key={value} value={value}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <Button
-              type="button"
-              disabled={profilesDenied}
-              onClick={(event) => setEditor({ mode: "new", opener: event.currentTarget })}
+    <div className="space-y-6">
+      <section aria-labelledby="managed-provider-label" className="min-w-0 space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="space-y-2">
+            <label id="managed-provider-label" htmlFor="managed-provider" className="block text-sm font-medium">
+              {labels.providers}
+            </label>
+            <Select
+              items={providerChoices}
+              value={selected?.id ?? null}
+              disabled={!providerChoices.length}
+              onValueChange={(value) => {
+                if (value === null) return;
+                onSelect(value);
+                setEditor(null);
+              }}
             >
-              {labels.addProvider}
-            </Button>
+              <SelectTrigger id="managed-provider" className="w-full sm:w-72">
+                <SelectValue placeholder={labels.select} />
+              </SelectTrigger>
+              <SelectContent>
+                {providerChoices.map(({ value, label }) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-          {profiles.isPending && (
-            <p role="status" className="text-sm text-muted-foreground">
-              {labels.loading}
-            </p>
-          )}
-          {profiles.isError && (
-            <QueryError labels={labels} error={profiles.error} retry={() => void profiles.refetch()} />
-          )}
-          {profiles.isSuccess && !profiles.data.length && (
-            <p className="text-sm text-muted-foreground">{labels.noProviders}</p>
-          )}
-        </CardContent>
-      </Card>
+          <Button
+            type="button"
+            disabled={profilesDenied}
+            onClick={(event) => setEditor({ mode: "new", opener: event.currentTarget })}
+          >
+            {labels.addProvider}
+          </Button>
+        </div>
+        {profiles.isPending && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {labels.loading}
+          </p>
+        )}
+        {profiles.isError && (
+          <QueryError labels={labels} error={profiles.error} retry={() => void profiles.refetch()} />
+        )}
+        {profiles.isSuccess && !profiles.data.length && (
+          <p className="text-sm text-muted-foreground">{labels.noProviders}</p>
+        )}
+      </section>
       {editor && !profilesDenied && (editor.mode === "new" || selected) && (
         <ProviderEditor
           key={`provider-editor-${editor.mode === "new" ? "new" : selected?.id}`}
