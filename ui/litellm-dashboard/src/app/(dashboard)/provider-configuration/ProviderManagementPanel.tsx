@@ -1,15 +1,17 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient, type Mutation } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 import { useCredentials } from "@/app/(dashboard)/hooks/credentials/useCredentials";
 import { useProviderFields } from "@/app/(dashboard)/hooks/providers/useProviderFields";
 import { Button } from "@/components/ui/button";
+import { ButtonFeedbackIcon } from "@/components/ui/button-feedback-icon";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatModelModalities } from "@/lib/formatModelModalities";
 import { ApiError, extractProxyErrorMessage } from "@/lib/http/client";
+import { toast } from "@/lib/toast";
 import {
   listProviders,
   listProviderModels,
@@ -78,6 +80,7 @@ function CatalogTable({ label, busy, children }: { label: string; busy: boolean;
 
 const isActive = ({ status }: SyncRun) => status === "queued" || status === "running";
 const isAccessDenied = (error: unknown) => error instanceof ApiError && (error.status === 401 || error.status === 403);
+const notifiedSyncRequests = new WeakSet<Mutation>();
 
 function ProviderDetails({
   profile,
@@ -111,7 +114,7 @@ function ProviderDetails({
     mutationKey: manualSyncKey,
     mutationFn: async () => {
       const run = await requestProviderSync(profile.id);
-      if (!run) throw new Error(labels.failed);
+      if (!run) throw new Error();
       return run;
     },
     onSuccess: (run) => {
@@ -121,14 +124,20 @@ function ProviderDetails({
       ]);
       void queryClient.invalidateQueries({ queryKey: historyKey });
     },
+    onError: (error) => {
+      toast.error(labels.syncFailed, { description: extractProxyErrorMessage(error) || undefined });
+    },
   });
   const manualSync = useMutationState({
     filters: { mutationKey: manualSyncKey, exact: true },
-    select: ({ state: { data, status, error } }) => ({
-      status,
-      error,
-      runId: data && typeof data === "object" && "id" in data && typeof data.id === "string" ? data.id : undefined,
-    }),
+    select: (request) => {
+      const { data, status } = request.state;
+      return {
+        request,
+        status,
+        runId: data && typeof data === "object" && "id" in data && typeof data.id === "string" ? data.id : undefined,
+      };
+    },
   }).at(-1);
   const latestCompletedRun = history.data?.find((run) => !isActive(run))?.id;
   useEffect(() => {
@@ -142,50 +151,51 @@ function ProviderDetails({
   const visibleModels = modelsDenied ? undefined : models.data;
   const runs = historyDenied ? undefined : history.data;
   const manualRun = runs?.find(({ id }) => id === manualSync?.runId);
-  const activeRun = manualRun && isActive(manualRun) ? manualRun : runs?.find(isActive);
-  const latestRun = runs?.[0];
-  const resultRun = latestRun?.status === "failed" ? latestRun : manualRun;
-  const busy = manualSync?.status === "pending" || sync.isPending || Boolean(activeRun);
-  const syncError = manualSync?.error
-    ? extractProxyErrorMessage(manualSync.error)
-    : resultRun?.status === "failed"
-      ? resultRun.error || labels.failed
-      : null;
-  const syncSuccess =
-    resultRun?.status === "succeeded"
-      ? resultRun.model_count == null
-        ? labels.succeeded
-        : labels.syncResult(resultRun.model_count)
-      : "";
-  const syncProgress = activeRun ? labels[activeRun.status] : labels.syncSubmitting;
-  const syncFeedback = busy ? syncProgress : syncError ?? syncSuccess;
+  const busy = manualSync?.status === "pending" || sync.isPending || Boolean(runs?.some(isActive));
+
+  useEffect(() => {
+    if (!manualSync || !manualRun || isActive(manualRun) || notifiedSyncRequests.has(manualSync.request)) return;
+    notifiedSyncRequests.add(manualSync.request);
+    if (manualRun.status === "failed") {
+      toast.error(labels.syncFailed, { description: manualRun.error || undefined });
+    } else {
+      toast.success(manualRun.model_count == null ? labels.syncCompleted : labels.syncResult(manualRun.model_count));
+    }
+  }, [labels, manualRun, manualSync]);
 
   return (
     <>
       <Card>
         <CardHeader className="flex flex-wrap items-start justify-between gap-3">
           <CardTitle>{profile.name}</CardTitle>
-          <div className="flex max-w-full flex-col items-start gap-2 sm:items-end">
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" onClick={(event) => onEdit(event.currentTarget)}>
-                {labels.editProvider}
-              </Button>
-              <Button
-                type="button"
-                onClick={() => sync.mutate()}
-                disabled={!profile.credential_name || busy || historyDenied}
-                focusableWhenDisabled={busy}
-                aria-busy={busy}
-              >
-                {labels.syncNow}
-              </Button>
-            </div>
-            <p
-              role="status"
-              className={`wrap-anywhere text-sm empty:sr-only ${!busy && syncError ? "text-destructive" : "text-muted-foreground"}`}
+          <div className="flex max-w-full flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={(event) => onEdit(event.currentTarget)}>
+              {labels.editProvider}
+            </Button>
+            <Button
+              type="button"
+              onClick={() => sync.mutate()}
+              disabled={!profile.credential_name || busy || historyDenied}
+              focusableWhenDisabled={busy}
+              aria-busy={busy}
             >
-              {syncFeedback}
-            </p>
+              <span className="inline-grid items-center">
+                <span aria-hidden={busy} className={`col-start-1 row-start-1 ${busy ? "invisible" : ""}`}>
+                  {labels.syncNow}
+                </span>
+                <span
+                  aria-hidden={!busy}
+                  className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-1.5 ${busy ? "" : "invisible"}`}
+                >
+                  {busy ? (
+                    <ButtonFeedbackIcon status="loading" />
+                  ) : (
+                    <span data-icon="inline-start" className="size-4 shrink-0" />
+                  )}
+                  {labels.syncing}
+                </span>
+              </span>
+            </Button>
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -322,7 +332,9 @@ function ProviderDetails({
                 <TableRow key={run.id}>
                   <TableCell>{date(run.requested_at)}</TableCell>
                   <TableCell>{labels[run.trigger]}</TableCell>
-                  <TableCell>{labels[run.status]}</TableCell>
+                  <TableCell>
+                    {run.status === "queued" || run.status === "running" ? labels.syncing : labels[run.status]}
+                  </TableCell>
                   <TableCell className="whitespace-normal">
                     {run.error ?? (run.model_count == null ? "—" : labels.syncResult(run.model_count))}
                   </TableCell>
@@ -370,6 +382,7 @@ export default function ProviderManagementPanel({
   const [editor, setEditor] = useState<{ mode: "new" | "edit"; opener: HTMLElement } | null>(null);
   const profilesDenied = isAccessDenied(profiles.error);
   const availableProfiles = profilesDenied ? undefined : profiles.data;
+  const providerChoices = (availableProfiles ?? []).map(({ id, name }) => ({ value: id, label: name }));
   const selected = availableProfiles?.find(({ id }) => id === selectedId) ?? availableProfiles?.[0];
 
   function onSaved(id: string) {
@@ -386,23 +399,27 @@ export default function ProviderManagementPanel({
               <label htmlFor="managed-provider" className="block text-sm font-medium">
                 {labels.providers}
               </label>
-              <NativeSelect
-                id="managed-provider"
-                className="w-full sm:w-72"
-                value={selected?.id ?? ""}
-                disabled={!availableProfiles?.length}
-                onChange={(event) => {
-                  onSelect(event.target.value);
+              <Select
+                items={providerChoices}
+                value={selected?.id ?? null}
+                disabled={!providerChoices.length}
+                onValueChange={(value) => {
+                  if (value === null) return;
+                  onSelect(value);
                   setEditor(null);
                 }}
               >
-                {!selected && <NativeSelectOption value="">{labels.select}</NativeSelectOption>}
-                {availableProfiles?.map(({ id, name }) => (
-                  <NativeSelectOption key={id} value={id}>
-                    {name}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+                <SelectTrigger id="managed-provider" className="w-full sm:w-72">
+                  <SelectValue placeholder={labels.select} />
+                </SelectTrigger>
+                <SelectContent>
+                  {providerChoices.map(({ value, label }) => (
+                    <SelectItem key={value} value={value}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <Button
               type="button"

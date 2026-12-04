@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { resolveLitellmProviderSlug } from "@/components/provider_info_helpers";
 import type { CredentialItem, ProviderCreateInfo } from "@/components/networking";
@@ -181,14 +181,28 @@ export function ProviderEditor({
   );
   const [sourceChange, setSourceChange] = useState<SaveProvider | null>(null);
   const scheduleHelpId = useId();
-  const providerField = useRef<HTMLSelectElement>(null);
+  const providerField = useRef<HTMLButtonElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const cancelSourceChange = useRef<HTMLButtonElement>(null);
-  const providerItems = providerOptions.data ?? [];
+  const providerItems = [
+    ...new Map((providerOptions.data ?? []).map((item) => [item.litellm_provider, item.provider_display_name])),
+  ].map(([value, label]) => ({ value, label }));
+  const providerChoices =
+    profile && !providerItems.some(({ value }) => value === profile.provider)
+      ? [{ value: profile.provider, label: profile.provider }, ...providerItems]
+      : providerItems;
   const credentialOptions = (credentials.data ?? []).filter(({ credential_info }) => {
     const slug = credential_info?.custom_llm_provider;
     return typeof slug === "string" && resolveLitellmProviderSlug(slug) === provider;
   });
+  const credentialChoices = [
+    ...(provider && credentials.data ? [{ value: "", label: labels.noCredential }] : []),
+    ...(profile?.credential_name &&
+    !credentialOptions.some(({ credential_name }) => credential_name === profile.credential_name)
+      ? [{ value: profile.credential_name, label: profile.credential_name }]
+      : []),
+    ...credentialOptions.map(({ credential_name }) => ({ value: credential_name, label: credential_name })),
+  ];
   const canSave =
     Boolean(provider) &&
     (!credential ||
@@ -243,7 +257,7 @@ export function ProviderEditor({
       <DialogContent
         className="sm:max-w-2xl"
         showCloseButton={false}
-        initialFocus={profile || !providerOptions.data ? nameField : providerField}
+        initialFocus={profile || !providerChoices.length ? nameField : providerField}
         finalFocus={returnFocus ? () => returnFocus : undefined}
       >
         <DialogHeader>
@@ -254,32 +268,32 @@ export function ProviderEditor({
             <EditorField label={labels.provider}>
               {(fieldId) => (
                 <>
-                  <NativeSelect
-                    id={fieldId}
-                    ref={providerField}
-                    className="w-full"
-                    value={provider}
-                    disabled={Boolean(profile) || !providerOptions.data}
+                  <Select
+                    items={providerChoices}
+                    value={provider || null}
+                    disabled={Boolean(profile) || !providerChoices.length}
                     required
-                    aria-describedby={providerFeedback ? `${fieldId}-status` : undefined}
-                    onChange={(event) => {
-                      setProvider(event.target.value);
+                    onValueChange={(value) => {
+                      setProvider(value ?? "");
                       setCredential("");
                     }}
                   >
-                    <NativeSelectOption value="" disabled>
-                      {labels.select}
-                    </NativeSelectOption>
-                    {profile &&
-                      !providerItems.some(({ litellm_provider }) => litellm_provider === profile.provider) && (
-                        <NativeSelectOption value={profile.provider}>{profile.provider}</NativeSelectOption>
-                      )}
-                    {[...new Map(providerItems.map((item) => [item.litellm_provider, item])).values()].map((item) => (
-                      <NativeSelectOption key={item.litellm_provider} value={item.litellm_provider}>
-                        {item.provider_display_name}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
+                    <SelectTrigger
+                      id={fieldId}
+                      ref={providerField}
+                      className="w-full"
+                      aria-describedby={providerFeedback ? `${fieldId}-status` : undefined}
+                    >
+                      <SelectValue placeholder={labels.select} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {providerChoices.map(({ value, label }) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   {providerFeedback && (
                     <OptionFeedback
                       id={`${fieldId}-status`}
@@ -301,32 +315,30 @@ export function ProviderEditor({
             <EditorField label={labels.credential}>
               {(fieldId) => (
                 <>
-                  <NativeSelect
-                    id={fieldId}
-                    className="w-full"
+                  <Select
+                    items={credentialChoices}
                     name="credential_name"
-                    value={credential}
+                    value={credential || (provider && credentials.data ? "" : null)}
                     disabled={!provider || !credentials.data}
-                    aria-describedby={
-                      credentialFeedback ? `${fieldId}-status` : scheduleHelp ? scheduleHelpId : undefined
-                    }
-                    onChange={(event) => setCredential(event.target.value)}
+                    onValueChange={(value) => setCredential(value ?? "")}
                   >
-                    <NativeSelectOption value="">
-                      {provider && credentials.data ? labels.noCredential : labels.select}
-                    </NativeSelectOption>
-                    {profile?.credential_name &&
-                      !credentialOptions.some(({ credential_name }) => credential_name === profile.credential_name) && (
-                        <NativeSelectOption value={profile.credential_name}>
-                          {profile.credential_name}
-                        </NativeSelectOption>
-                      )}
-                    {credentialOptions.map(({ credential_name }) => (
-                      <NativeSelectOption key={credential_name} value={credential_name}>
-                        {credential_name}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
+                    <SelectTrigger
+                      id={fieldId}
+                      className="w-full"
+                      aria-describedby={
+                        credentialFeedback ? `${fieldId}-status` : scheduleHelp ? scheduleHelpId : undefined
+                      }
+                    >
+                      <SelectValue placeholder={labels.select} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {credentialChoices.map(({ value, label }) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   {credentialFeedback && (
                     <OptionFeedback
                       id={`${fieldId}-status`}
