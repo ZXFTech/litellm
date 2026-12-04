@@ -1,5 +1,5 @@
 /* @vitest-environment jsdom */
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
@@ -11,7 +11,11 @@ vi.mock("@/lib/telemetry/uiEvents", () => ({ recordUiEvent: vi.fn(() => Promise.
 vi.mock("next/navigation", () => ({ usePathname: () => "/ui/models-and-endpoints" }));
 
 vi.mock("./panels/AllModelsPanel", () => ({ default: () => <div data-testid="panel-all-models" /> }));
-vi.mock("./panels/AddModelPanel", () => ({ default: () => <div data-testid="panel-add" /> }));
+vi.mock("./panels/AddModelPanel", () => ({
+  default: ({ hideInlineApiKey }: { hideInlineApiKey?: boolean }) => (
+    <div data-testid="panel-add">{!hideInlineApiKey && <input aria-label="API Key" />}</div>
+  ),
+}));
 vi.mock("./panels/AutoRoutersTabPanel", () => ({ default: () => <div data-testid="panel-auto-routers" /> }));
 vi.mock("./panels/LlmCredentialsPanel", () => ({ default: () => <div data-testid="panel-credentials" /> }));
 vi.mock("./panels/PassThroughPanel", () => ({ default: () => <div data-testid="panel-pass-through" /> }));
@@ -159,6 +163,7 @@ describe("ModelsAndEndpointsPage", () => {
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "Deployed Models",
       "Add Model",
+      "添加模型",
       "Auto-Routers Beta",
       "LLM Credentials",
       "Pass-Through Endpoints",
@@ -202,15 +207,16 @@ describe("ModelsAndEndpointsPage", () => {
   // Auto-routers are excluded from the Deployed Models table, so this tab is their home: the only
   // place in the product to list, create, edit or delete one.
   describe("Auto-Routers tab", () => {
-    it("sits third, after Deployed Models and Add Model", () => {
+    it("follows the model creation tabs", () => {
       renderPage();
 
       const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
       expect(tabs[0]).toContain("Deployed Models");
       expect(tabs[1]).toBe("Add Model");
-      expect(tabs[2]).toContain("Auto-Routers");
+      expect(tabs[2]).toBe("添加模型");
+      expect(tabs[3]).toContain("Auto-Routers");
       // Badged Beta while the tab settles; BetaBadge renders the label text.
-      expect(tabs[2]).toContain("Beta");
+      expect(tabs[3]).toContain("Beta");
     });
 
     it("renders its panel when selected", async () => {
@@ -230,6 +236,35 @@ describe("ModelsAndEndpointsPage", () => {
   });
 
   describe("tab from the URL", () => {
+    it("opens the credential-based form without an inline API Key and writes the tab to the URL", async () => {
+      const user = userEvent.setup();
+      const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+      renderPage({ searchParams: "?tab=add", onUrlUpdate });
+
+      expect(within(screen.getByRole("tabpanel", { name: "Add Model" })).getByLabelText("API Key")).toBeVisible();
+      await user.click(screen.getByRole("tab", { name: "添加模型" }));
+
+      const panel = await screen.findByRole("tabpanel", { name: "添加模型" });
+      expect(within(panel).getByTestId("panel-add")).toBeVisible();
+      expect(within(panel).queryByLabelText("API Key")).not.toBeInTheDocument();
+      await waitFor(() => expect(lastUrlParams(onUrlUpdate)?.get("tab")).toBe("api-key-management"));
+    });
+
+    it("opens the credential-based form from its tab link for an admin", () => {
+      renderPage({ searchParams: "?tab=api-key-management" });
+
+      expect(screen.getByRole("tab", { name: "添加模型" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("tabpanel", { name: "添加模型" })).toBeVisible();
+    });
+
+    it("falls back to Deployed Models on the credential-based form link for a view-only admin", () => {
+      mockUseAuthorized.mockReturnValue(VIEW_ONLY_ADMIN);
+      renderPage({ searchParams: "?tab=api-key-management" });
+
+      expect(screen.getByRole("tab", { name: "Deployed Models" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.queryByRole("tab", { name: "添加模型" })).not.toBeInTheDocument();
+    });
+
     it("opens the Add Model tab from ?tab=add for an admin", () => {
       renderPage({ searchParams: "?tab=add" });
 

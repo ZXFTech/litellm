@@ -32,6 +32,7 @@ import { ADD_MODEL_PREFILL_PARAMS } from "./addModelPrefill";
 
 const MODEL_TAB_SLUGS = [
   "add",
+  "api-key-management",
   "auto-routers",
   "llm-credentials",
   "pass-through",
@@ -50,6 +51,7 @@ const TAB_KEYS = [BASE_TAB_KEY, ...MODEL_TAB_SLUGS] as const;
 
 const TAB_LABELS: Record<ModelTabSlug, string> = {
   add: "Add Model",
+  "api-key-management": "添加模型",
   "auto-routers": "Auto-Routers",
   "llm-credentials": "LLM Credentials",
   "pass-through": "Pass-Through Endpoints",
@@ -68,6 +70,8 @@ const renderPanel = (key: string) => {
       return <AutoRoutersTabPanel />;
     case "add":
       return <AddModelPanel />;
+    case "api-key-management":
+      return <AddModelPanel hideInlineApiKey />;
     case "llm-credentials":
       return <LlmCredentialsPanel />;
     case "pass-through":
@@ -118,7 +122,7 @@ export default function ModelsAndEndpointsPage() {
   const visibleSlugs = useMemo<Array<"" | ModelTabSlug>>(
     () => [
       "",
-      ...(canCreate ? (["add"] as const) : []),
+      ...(canCreate ? (["add", "api-key-management"] as const) : []),
       ...(isAdmin || canViewAutoRouters ? (["auto-routers"] as const) : []),
       // effectiveSessionRole reports proxy_admin_viewer as "Admin", so isAdmin alone would show a
       // viewer these write-only panels; only the raw-role isViewOnly separates them. Health Status
@@ -239,7 +243,12 @@ export default function ModelsAndEndpointsPage() {
             {visibleSlugs.map((slug) => {
               const key = slug || BASE_TAB_KEY;
               return (
-                <TabsContent key={key} value={key} className="pt-4">
+                <TabsContent
+                  key={key}
+                  value={key}
+                  className="pt-4"
+                  lang={key === "api-key-management" ? "en" : undefined}
+                >
                   {renderPanel(key)}
                 </TabsContent>
               );
