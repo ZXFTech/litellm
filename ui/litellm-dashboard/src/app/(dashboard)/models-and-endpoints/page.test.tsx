@@ -162,10 +162,10 @@ describe("ModelsAndEndpointsPage", () => {
     renderPage();
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "Deployed Models",
-      "Add Model",
-      "添加模型",
-      "Auto-Routers Beta",
       "LLM Credentials",
+      "添加模型（credential）",
+      "Add Model(api key)",
+      "Auto-Routers Beta",
       "Pass-Through Endpoints",
       "Health Status",
       "Model Retry Settings",
@@ -192,7 +192,7 @@ describe("ModelsAndEndpointsPage", () => {
   it("hides the Add Model tab for a view-only admin session", () => {
     mockUseAuthorized.mockReturnValue(VIEW_ONLY_ADMIN);
     renderPage();
-    expect(screen.queryByRole("tab", { name: "Add Model" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Add Model(api key)" })).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Deployed Models" })).toBeInTheDocument();
   });
 
@@ -212,11 +212,12 @@ describe("ModelsAndEndpointsPage", () => {
 
       const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
       expect(tabs[0]).toContain("Deployed Models");
-      expect(tabs[1]).toBe("Add Model");
-      expect(tabs[2]).toBe("添加模型");
-      expect(tabs[3]).toContain("Auto-Routers");
+      expect(tabs[1]).toBe("LLM Credentials");
+      expect(tabs[2]).toBe("添加模型（credential）");
+      expect(tabs[3]).toBe("Add Model(api key)");
+      expect(tabs[4]).toContain("Auto-Routers");
       // Badged Beta while the tab settles; BetaBadge renders the label text.
-      expect(tabs[3]).toContain("Beta");
+      expect(tabs[4]).toContain("Beta");
     });
 
     it("renders its panel when selected", async () => {
@@ -241,10 +242,12 @@ describe("ModelsAndEndpointsPage", () => {
       const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
       renderPage({ searchParams: "?tab=add", onUrlUpdate });
 
-      expect(within(screen.getByRole("tabpanel", { name: "Add Model" })).getByLabelText("API Key")).toBeVisible();
-      await user.click(screen.getByRole("tab", { name: "添加模型" }));
+      expect(
+        within(screen.getByRole("tabpanel", { name: "Add Model(api key)" })).getByLabelText("API Key"),
+      ).toBeVisible();
+      await user.click(screen.getByRole("tab", { name: "添加模型（credential）" }));
 
-      const panel = await screen.findByRole("tabpanel", { name: "添加模型" });
+      const panel = await screen.findByRole("tabpanel", { name: "添加模型（credential）" });
       expect(within(panel).getByTestId("panel-add")).toBeVisible();
       expect(within(panel).queryByLabelText("API Key")).not.toBeInTheDocument();
       await waitFor(() => expect(lastUrlParams(onUrlUpdate)?.get("tab")).toBe("api-key-management"));
@@ -253,8 +256,8 @@ describe("ModelsAndEndpointsPage", () => {
     it("opens the credential-based form from its tab link for an admin", () => {
       renderPage({ searchParams: "?tab=api-key-management" });
 
-      expect(screen.getByRole("tab", { name: "添加模型" })).toHaveAttribute("aria-selected", "true");
-      expect(screen.getByRole("tabpanel", { name: "添加模型" })).toBeVisible();
+      expect(screen.getByRole("tab", { name: "添加模型（credential）" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("tabpanel", { name: "添加模型（credential）" })).toBeVisible();
     });
 
     it("falls back to Deployed Models on the credential-based form link for a view-only admin", () => {
@@ -262,13 +265,13 @@ describe("ModelsAndEndpointsPage", () => {
       renderPage({ searchParams: "?tab=api-key-management" });
 
       expect(screen.getByRole("tab", { name: "Deployed Models" })).toHaveAttribute("aria-selected", "true");
-      expect(screen.queryByRole("tab", { name: "添加模型" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("tab", { name: "添加模型（credential）" })).not.toBeInTheDocument();
     });
 
     it("opens the Add Model tab from ?tab=add for an admin", () => {
       renderPage({ searchParams: "?tab=add" });
 
-      expect(screen.getByRole("tab", { name: "Add Model" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("tab", { name: "Add Model(api key)" })).toHaveAttribute("aria-selected", "true");
       expect(screen.getByTestId("panel-add")).toBeInTheDocument();
       expect(screen.queryByTestId("panel-all-models")).not.toBeInTheDocument();
     });

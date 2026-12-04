@@ -31,10 +31,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ADD_MODEL_PREFILL_PARAMS } from "./addModelPrefill";
 
 const MODEL_TAB_SLUGS = [
-  "add",
-  "api-key-management",
-  "auto-routers",
   "llm-credentials",
+  "api-key-management",
+  "add",
+  "auto-routers",
   "pass-through",
   "health",
   "retry-settings",
@@ -50,10 +50,10 @@ const BASE_TAB_KEY = "all-models";
 const TAB_KEYS = [BASE_TAB_KEY, ...MODEL_TAB_SLUGS] as const;
 
 const TAB_LABELS: Record<ModelTabSlug, string> = {
-  add: "Add Model",
-  "api-key-management": "添加模型",
-  "auto-routers": "Auto-Routers",
   "llm-credentials": "LLM Credentials",
+  "api-key-management": "添加模型（credential）",
+  add: "Add Model(api key)",
+  "auto-routers": "Auto-Routers",
   "pass-through": "Pass-Through Endpoints",
   health: "Health Status",
   "retry-settings": "Model Retry Settings",
@@ -122,12 +122,12 @@ export default function ModelsAndEndpointsPage() {
   const visibleSlugs = useMemo<Array<"" | ModelTabSlug>>(
     () => [
       "",
-      ...(canCreate ? (["add", "api-key-management"] as const) : []),
-      ...(isAdmin || canViewAutoRouters ? (["auto-routers"] as const) : []),
       // effectiveSessionRole reports proxy_admin_viewer as "Admin", so isAdmin alone would show a
       // viewer these write-only panels; only the raw-role isViewOnly separates them. Health Status
       // stays: it is the bucket's one read view, and viewers keep read parity with admins.
       ...(!isViewOnly && (isAdmin || isInternalUser) ? (["llm-credentials"] as const) : []),
+      ...(canCreate ? (["api-key-management", "add"] as const) : []),
+      ...(isAdmin || canViewAutoRouters ? (["auto-routers"] as const) : []),
       ...(isAdmin && !isViewOnly ? (["pass-through"] as const) : []),
       ...(isAdmin ? (["health"] as const) : []),
       ...(isAdmin && !isViewOnly
