@@ -3791,6 +3791,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/credentials/model-discovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Credential Available Models
+         * @description List the models available to a stored credential on a supported provider's official API.
+         */
+        get: operations["get_credential_available_models_credentials_model_discovery_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/credentials/user_connections": {
         parameters: {
             query?: never;
@@ -31712,6 +31732,22 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** DiscoveredModel */
+        DiscoveredModel: {
+            /** Id */
+            id: string;
+            /** Input Modalities */
+            input_modalities: string[] | null;
+            /** Name */
+            name: string;
+            /** Output Modalities */
+            output_modalities: string[] | null;
+        };
+        /** DiscoveredModels */
+        DiscoveredModels: {
+            /** Data */
+            data: components["schemas"]["DiscoveredModel"][];
+        };
         /**
          * DiscoveryMode
          * @description How to locate the upstream agent card.
@@ -55849,6 +55885,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    get_credential_available_models_credentials_model_discovery_get: {
+        parameters: {
+            query: {
+                /** @description Name of the saved credential */
+                credential_name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoveredModels"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

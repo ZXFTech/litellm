@@ -86,6 +86,8 @@ def _decrypted(db_credential: CredentialItem) -> CredentialItem:
 async def hydrate_named_credential_authoritative(
     credential_name: str,
     prisma_client: PrismaClient | None,
+    *,
+    allow_missing_db_fallback: bool = True,
 ) -> CredentialItem | None:
     """The stored credential, preferring the row over this pod's in-memory copy.
 
@@ -94,12 +96,20 @@ async def hydrate_named_credential_authoritative(
     would export the superseded JWKS, or discover models against superseded values. Same reason
     ``named_credential_wif_fields`` reads both.
     """
-    if prisma_client is None:
+    if prisma_client is not None:
+        db_credential: Final = await CredentialsRepository(prisma_client).find_by_name(credential_name)
+        if db_credential is not None:
+            return _decrypted(db_credential)
+    if allow_missing_db_fallback:
         return await hydrate_named_credential(credential_name, prisma_client)
-    db_credential: Final = await CredentialsRepository(prisma_client).find_by_name(credential_name)
-    if db_credential is None:
-        return await hydrate_named_credential(credential_name, prisma_client)
-    return _decrypted(db_credential)
+    return next(
+        (
+            credential
+            for credential in litellm.credential_list
+            if credential.credential_name == credential_name and credential.source == "config"
+        ),
+        None,
+    )
 
 
 async def hydrate_named_credential(

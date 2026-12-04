@@ -32,6 +32,7 @@ interface MultiSelectProps {
   disabled?: boolean;
   loading?: boolean;
   allowCustomValues?: boolean;
+  descriptionPosition?: "below" | "inline";
   className?: string;
 }
 
@@ -61,6 +62,7 @@ export function MultiSelect({
   disabled = false,
   loading = false,
   allowCustomValues = false,
+  descriptionPosition = "below",
   className,
 }: MultiSelectProps) {
   const anchor = useComboboxAnchor();
@@ -133,7 +135,11 @@ export function MultiSelect({
         <ComboboxList>
           {(option: MultiSelectOption) => (
             <ComboboxItem key={option.value} value={option} disabled={option.disabled}>
-              <span className="min-w-0">
+              <span
+                className={
+                  descriptionPosition === "inline" ? "flex min-w-0 flex-wrap items-baseline gap-x-2" : "min-w-0"
+                }
+              >
                 <span className="block truncate">{option.label}</span>
                 {option.description && (
                   <span className="block truncate text-xs text-muted-foreground">{option.description}</span>

@@ -1,13 +1,19 @@
 import { useSyncExternalStore } from "react";
-import { act, renderWithProviders, screen, waitFor, within } from "../../../../../tests/test-utils";
+import { act, fireEvent, renderWithProviders, screen, waitFor, within } from "../../../../../tests/test-utils";
 import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { CredentialItem } from "@/components/networking";
 import AddModelPanel from "./AddModelPanel";
 
 const modelCreateCall = vi.fn();
 const mockPtuEnabled = vi.fn();
 const mockAuthorized = vi.fn();
+const credentialFixtures = vi.fn<() => CredentialItem[]>();
+
+beforeEach(() => {
+  credentialFixtures.mockReturnValue([]);
+});
 
 vi.mock("@/components/networking", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/networking")>();
@@ -31,7 +37,7 @@ vi.mock("@/app/(dashboard)/hooks/models/useModelCostMap", () => ({
 }));
 
 vi.mock("@/app/(dashboard)/hooks/credentials/useCredentials", () => ({
-  useCredentials: () => ({ data: { credentials: [] } }),
+  useCredentials: () => ({ data: { credentials: credentialFixtures() } }),
 }));
 
 vi.mock("@/app/(dashboard)/hooks/teams/useTeams", () => ({
@@ -181,6 +187,59 @@ describe("AddModelPanel submit payload contract", () => {
     mockUseModelCostMap.mockReturnValue({ data: {} });
     mockPtuEnabled.mockReturnValue(false);
     mockAuthorized.mockReturnValue(PROXY_ADMIN);
+  });
+
+  it("fills Provider from a saved credential and submits the model using that provider and credential", async () => {
+    credentialFixtures.mockReturnValue([
+      {
+        credential_name: "saved-openai",
+        credential_info: { custom_llm_provider: "openai" },
+        credential_values: {},
+      },
+    ]);
+    const { user, submit } = await setup();
+
+    await user.click(screen.getByRole("combobox", { name: "Existing Credentials" }));
+    await user.click(await screen.findByRole("option", { name: "saved-openai" }));
+    expect(screen.getByRole("combobox", { name: /^Provider/ })).toHaveValue("OpenAI");
+    expect(screen.queryByLabelText("API Key")).not.toBeInTheDocument();
+    fireEvent.change(await screen.findByPlaceholderText("gpt-3.5-turbo"), { target: { value: "fixture-openai" } });
+    await submit();
+
+    expect(lastCreatedModel()).toMatchObject({
+      model_name: "fixture-openai",
+      litellm_params: {
+        custom_llm_provider: "openai",
+        litellm_credential_name: "saved-openai",
+        model: "fixture-openai",
+      },
+    });
+  });
+
+  it("clears an incompatible credential and model when changing providers", async () => {
+    credentialFixtures.mockReturnValue([
+      {
+        credential_name: "saved-openai",
+        credential_info: { custom_llm_provider: "openai" },
+        credential_values: {},
+      },
+    ]);
+    const { user } = await setup();
+
+    const credential = screen.getByRole("combobox", { name: "Existing Credentials" });
+    await user.click(credential);
+    await user.click(await screen.findByRole("option", { name: "saved-openai" }));
+    fireEvent.change(await screen.findByPlaceholderText("gpt-3.5-turbo"), { target: { value: "fixture-openai" } });
+    const provider = screen.getByRole("combobox", { name: /^Provider/ });
+    await user.click(provider);
+    await user.clear(provider);
+    await user.type(provider, "Anthropic");
+    await user.click(await screen.findByRole("option", { name: /Anthropic/ }));
+
+    expect(credential).toHaveValue("");
+    expect(provider).toHaveValue("Anthropic");
+    expect(screen.queryByDisplayValue("fixture-openai")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("API Key")).toBeVisible();
   });
 
   it("lists catalog models in the model picker, not entries registered at runtime for deployments", async () => {

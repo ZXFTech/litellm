@@ -11,8 +11,10 @@ from typing import (
     cast,  # noqa: TID251  # jsonify_object in proxy/utils.py is annotated with a bare dict
 )
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
 from pydantic import TypeAdapter, ValidationError
+from typing_extensions import assert_never
 
 import litellm
 from litellm._internal_context import with_service_target
@@ -64,6 +66,12 @@ from litellm.repositories.credentials_repository import CredentialsRepository
 from litellm.types.router import server_owned_wif_fields_named
 from litellm.types.utils import CreateCredentialItem, CredentialItem
 
+from .model_discovery import (
+    DiscoveredModels,
+    DiscoveryFailure,
+    discover_credential_models,
+    model_discovery_http_client,
+)
 from .user_provider_credentials import (
     GithubCopilotUserConnectionPayload,
     decode_user_provider_credential,
@@ -376,6 +384,45 @@ async def get_credentials(
         return {"success": True, "credentials": masked_credentials}
     except Exception as e:
         raise handle_exception_on_proxy(e)
+
+
+@router.get(
+    "/credentials/model-discovery",
+    tags=["credential management"],
+    response_model=DiscoveredModels,
+)
+async def get_credential_available_models(
+    credential_name: Annotated[str, Query(min_length=1, max_length=1024, description="Name of the saved credential")],
+    user_api_key_dict: Annotated[UserAPIKeyAuth, Depends(user_api_key_auth)],
+    upstream_client: Annotated[httpx.AsyncClient, Depends(model_discovery_http_client)],
+    response: Response,
+) -> DiscoveredModels:
+    """List the models available to a stored credential on a supported provider's official API."""
+    from litellm.proxy.proxy_server import prisma_client
+
+    if user_api_key_dict.user_role != LitellmUserRoles.PROXY_ADMIN:
+        raise HTTPException(status_code=403, detail="Only proxy admins can discover models with a saved credential.")
+    try:
+        credential: Final = await hydrate_named_credential_authoritative(
+            credential_name, prisma_client, allow_missing_db_fallback=False
+        )
+    except Exception:  # noqa: BLE001  # never expose repository or credential errors to the caller
+        raise HTTPException(status_code=503, detail="Unable to read the saved credential. Try again later.") from None
+    if credential is None:
+        raise HTTPException(status_code=404, detail="The saved credential was not found.")
+    result: Final = await discover_credential_models(credential, upstream_client)
+    match result:
+        case DiscoveredModels():
+            response.headers["Cache-Control"] = "no-store"
+            return result
+        case DiscoveryFailure.UNSUPPORTED_PROVIDER:
+            raise HTTPException(status_code=422, detail=result.value)
+        case DiscoveryFailure.UPSTREAM_AUTH | DiscoveryFailure.UPSTREAM_RESPONSE:
+            raise HTTPException(status_code=502, detail=result.value)
+        case DiscoveryFailure.UNSUPPORTED_BASE | DiscoveryFailure.DASHSCOPE_REGION | DiscoveryFailure.INVALID_API_KEY:
+            raise HTTPException(status_code=400, detail=result.value)
+        case _:
+            assert_never(result)
 
 
 @router.get(

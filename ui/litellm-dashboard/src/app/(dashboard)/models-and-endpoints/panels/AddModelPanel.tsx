@@ -22,7 +22,7 @@ import { ADD_MODEL_PREFILL_PARAMS } from "../addModelPrefill";
 
 const INITIAL_VALUES: MountedFormValues = { litellm_credential_name: null };
 
-export default function AddModelPanel() {
+export default function AddModelPanel({ hideInlineApiKey = false }: { hideInlineApiKey?: boolean }) {
   const { accessToken } = useAuthorized();
   const form = useForm<MountedFormValues>({ mode: "onChange", defaultValues: INITIAL_VALUES });
   const registry = useMountRegistry();
@@ -101,6 +101,7 @@ export default function AddModelPanel() {
       setShowAdvancedSettings={setShowAdvancedSettings}
       teams={teams ?? null}
       credentials={credentialsResponse?.credentials || []}
+      hideInlineApiKey={hideInlineApiKey}
       decisionCatalog={decisionCatalog}
     />
   );

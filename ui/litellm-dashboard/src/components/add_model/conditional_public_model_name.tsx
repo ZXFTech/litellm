@@ -6,11 +6,16 @@ import { Input } from "@/components/ui/input";
 import { SimpleTooltip } from "@/components/ui/tooltip";
 import { validatorRules } from "../common_components/formRules";
 import { MountedFormField, type MountedFormValues } from "../common_components/MountedFormField";
-import { Providers } from "../provider_info_helpers";
+import { Providers, resolveLitellmProviderSlug } from "../provider_info_helpers";
+import type { AvailableProviderModel } from "./availableModels";
 
 interface ModelMapping {
   public_name: string;
   litellm_model: string;
+}
+
+interface ConditionalPublicModelNameProps {
+  readonly discoveredModels?: readonly AvailableProviderModel[];
 }
 
 const sameMappings = (left: readonly ModelMapping[], right: readonly ModelMapping[]): boolean =>
@@ -112,7 +117,10 @@ const columns: ColumnDef<ModelMapping>[] = [
   },
 ];
 
-const ConditionalPublicModelName: React.FC = () => {
+const formatModalities = (modalities: readonly string[] | null | undefined): string =>
+  modalities?.length ? modalities.join(", ") : "Unknown";
+
+const ConditionalPublicModelName: React.FC<ConditionalPublicModelNameProps> = ({ discoveredModels }) => {
   const form = useFormContext<MountedFormValues>();
 
   const modelValue = useWatch({ control: form.control, name: "model" }) || [];
@@ -121,6 +129,33 @@ const ConditionalPublicModelName: React.FC = () => {
   const customModelName = useWatch({ control: form.control, name: "custom_model_name" }) as string | undefined;
   const showPublicModelName = !selectedModels.includes("all-wildcard");
   const selectedProvider = useWatch({ control: form.control, name: "custom_llm_provider" });
+  const mappingColumns = useMemo<ColumnDef<ModelMapping>[]>(() => {
+    if (discoveredModels === undefined) return columns;
+
+    const modelsById = new Map(discoveredModels.map((model) => [model.id, model]));
+    const providerPrefix =
+      typeof selectedProvider === "string" ? `${resolveLitellmProviderSlug(selectedProvider)}/` : null;
+    const findModel = (modelId: string) => {
+      const exact = modelsById.get(modelId);
+      if (exact || !providerPrefix || !modelId.startsWith(providerPrefix)) return exact;
+
+      return modelsById.get(modelId.slice(providerPrefix.length));
+    };
+
+    return [
+      ...columns,
+      {
+        id: "input_modalities",
+        header: "Input Modalities",
+        cell: ({ row }) => formatModalities(findModel(row.original.litellm_model)?.input_modalities),
+      },
+      {
+        id: "output_modalities",
+        header: "Output Modalities",
+        cell: ({ row }) => formatModalities(findModel(row.original.litellm_model)?.output_modalities),
+      },
+    ];
+  }, [discoveredModels, selectedProvider]);
 
   useEffect(() => {
     if (customModelName && selectedModels.includes("custom")) {
@@ -216,7 +251,7 @@ const ConditionalPublicModelName: React.FC = () => {
       {(control) => (
         <DataTable
           data={(control.value as ModelMapping[] | undefined) ?? []}
-          columns={columns}
+          columns={mappingColumns}
           getRowId={(row) => row.litellm_model}
           size="compact"
         />

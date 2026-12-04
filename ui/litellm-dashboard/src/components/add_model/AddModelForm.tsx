@@ -30,6 +30,7 @@ import CredentialModal from "../model_add/CredentialModal";
 import { federatedProviderOf } from "../model_add/credential_federation";
 import { buildCredential, type CredentialSubmission } from "../model_add/credential_form_helpers";
 import { ProviderLogo } from "../molecules/models/ProviderLogo";
+import { resolveLitellmProviderSlug } from "../provider_info_helpers";
 import AccessGroupTagsCombobox from "./AccessGroupTagsCombobox";
 import AdvancedSettings from "./advanced_settings";
 import ConditionalPublicModelName from "./conditional_public_model_name";
@@ -45,8 +46,9 @@ import { credentialsKeys } from "@/app/(dashboard)/hooks/credentials/useCredenti
 import { extractProxyErrorMessage } from "@/lib/http/client";
 import { toast } from "@/lib/toast";
 import { isProxyAdminRole } from "@/utils/roles";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { loadAvailableProviderModels } from "./availableModels";
 
 interface AddModelFormProps {
   form: UseFormReturn<MountedFormValues>; // For the Add Model tab
@@ -61,6 +63,7 @@ interface AddModelFormProps {
   setShowAdvancedSettings: (show: boolean) => void;
   teams: Team[] | null;
   credentials: CredentialItem[];
+  hideInlineApiKey?: boolean;
   decisionCatalog: DecisionCatalog;
 }
 
@@ -85,6 +88,7 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
   setShowAdvancedSettings,
   teams,
   credentials,
+  hideInlineApiKey = false,
   decisionCatalog,
 }) => {
   const [testMode, setTestMode] = useState<string>("chat");
@@ -102,13 +106,23 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
   const { data: guardrailsData } = useGuardrails();
   const guardrailsList = guardrailsData?.guardrails.map((g) => g.guardrail_name);
   const { data: tagsList } = useTags();
-  const selectedCredentialName = useWatch({ control: form.control, name: "litellm_credential_name" });
+  const credentialName = useWatch({ control: form.control, name: "litellm_credential_name" });
+  const selectedCredentialName = typeof credentialName === "string" ? credentialName : null;
   const pickedProvider = useWatch({ control: form.control, name: "custom_llm_provider" });
   const queryClient = useQueryClient();
   const [isCredentialModalOpen, setIsCredentialModalOpen] = useState(false);
   const [credentialModalAuthTypeId, setCredentialModalAuthTypeId] = useState<string | undefined>();
   const [selectedAuthTypeId, setSelectedAuthTypeId] = useState("");
   const canCreateCredential = isProxyAdminRole(userRole ?? "");
+  const availableModels = useQuery({
+    queryKey: ["provider-model-discovery", userId, selectedCredentialName, pickedProvider],
+    queryFn: ({ signal }) => loadAvailableProviderModels(selectedCredentialName ?? "", accessToken ?? "", signal),
+    enabled: false,
+    retry: false,
+    gcTime: 0,
+  });
+  const canQueryModels =
+    canCreateCredential && !isViewOnly && Boolean(accessToken && pickedProvider && selectedCredentialName);
   const [isFederatedCredentialModalOpen, setIsFederatedCredentialModalOpen] = useState(false);
   const canCreateFederatedCredential =
     isProxyAdminRole(userRole ?? "") && federatedProviderOf(selectedProvider) !== null;
@@ -189,10 +203,55 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
 
   const credentialSelectOptions: SearchSelectOption[] = useMemo(() => credentialOptions(credentials), [credentials]);
 
+  const providerForCredential = (name: string | null) => {
+    if (!name) return undefined;
+    const metadata = credentials.find(({ credential_name }) => credential_name === name)?.credential_info;
+    const storedProvider = typeof metadata?.custom_llm_provider === "string" ? metadata.custom_llm_provider.trim() : "";
+    if (!storedProvider) return undefined;
+
+    const normalized = storedProvider.toLowerCase();
+    const exact = providerMetadata?.find(({ provider }) => provider.toLowerCase() === normalized);
+    if (exact) return exact;
+
+    const slug = resolveLitellmProviderSlug(storedProvider);
+    const matches = providerMetadata?.filter(({ litellm_provider }) => litellm_provider === slug);
+    if (matches?.length === 1) return matches[0];
+
+    const labels = providerMetadata?.filter(
+      ({ provider_display_name }) => provider_display_name.toLowerCase() === normalized,
+    );
+    return labels?.length === 1 ? labels[0] : undefined;
+  };
+
   const applyProviderSelection = (provider: string | null) => {
+    const previousProvider = typeof pickedProvider === "string" ? pickedProvider : selectedProvider;
+    form.setValue("custom_llm_provider", provider, { shouldDirty: true, shouldValidate: true });
     setSelectedProvider(provider);
+    if (provider === previousProvider) return;
+
+    providerMetadata
+      ?.find((option) => option.provider === previousProvider)
+      ?.credential_fields.forEach(({ key }) => form.setValue(key, undefined));
     form.setValue("model", []);
     form.setValue("model_name", undefined);
+    form.setValue("custom_model_name", undefined);
+    form.setValue("model_mappings", []);
+  };
+
+  const handleProviderChange = (provider: string | null) => {
+    const credentialProvider = providerForCredential(selectedCredentialName);
+    const nextProvider = providerMetadata?.find((option) => option.provider === provider);
+    if (credentialProvider && credentialProvider.litellm_provider !== nextProvider?.litellm_provider) {
+      form.setValue("litellm_credential_name", null, { shouldDirty: true });
+    }
+    applyProviderSelection(provider);
+  };
+
+  const handleCredentialChange = (value: string | null) => {
+    const name = value || null;
+    form.setValue("litellm_credential_name", name, { shouldDirty: true });
+    const provider = providerForCredential(name);
+    if (provider) applyProviderSelection(provider.provider);
   };
 
   const providerMetadataErrorText = providerMetadataError
@@ -263,6 +322,23 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                   {(isAdmin || (isTeamAdmin && teamAdminSelectedTeam)) && (
                     <>
                       <MountedFormField
+                        label="Existing Credentials"
+                        name="litellm_credential_name"
+                        defaultValue={null}
+                        className="mb-4"
+                      >
+                        {(control) => (
+                          <SearchSelect
+                            inputId={control.id}
+                            placeholder="Select or search for existing credentials"
+                            options={credentialSelectOptions}
+                            disabled={isProviderMetadataLoading}
+                            value={typeof control.value === "string" ? control.value : null}
+                            onValueChange={handleCredentialChange}
+                          />
+                        )}
+                      </MountedFormField>
+                      <MountedFormField
                         label={labelWithHint("Provider", "E.g. OpenAI, Azure OpenAI, Anthropic, Bedrock, etc.")}
                         name="custom_llm_provider"
                         required
@@ -270,28 +346,53 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                         className="mb-4"
                       >
                         {(control) => (
-                          <SearchSelect
-                            inputId={control.id}
-                            options={providerOptions}
-                            emptyText={providerMetadataErrorText ?? "No providers found"}
-                            placeholder={isProviderMetadataLoading ? "Loading providers..." : "Select a provider"}
-                            value={typeof control.value === "string" ? control.value : null}
-                            onValueChange={(value) => {
-                              control.onChange(value);
-                              applyProviderSelection(value);
-                            }}
-                          />
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                            <div className="min-w-0 flex-1">
+                              <SearchSelect
+                                inputId={control.id}
+                                options={providerOptions}
+                                emptyText={providerMetadataErrorText ?? "No providers found"}
+                                placeholder={isProviderMetadataLoading ? "Loading providers..." : "Select a provider"}
+                                value={typeof control.value === "string" ? control.value : null}
+                                onValueChange={handleProviderChange}
+                              />
+                            </div>
+                            {canCreateCredential && !isViewOnly && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={!canQueryModels || availableModels.isFetching}
+                                onClick={() => void availableModels.refetch()}
+                              >
+                                {availableModels.isFetching ? "Fetching models…" : "Fetch available models"}
+                              </Button>
+                            )}
+                          </div>
                         )}
                       </MountedFormField>
+                      {availableModels.isError && (
+                        <p role="alert" className="mb-3 text-sm text-destructive">
+                          {extractProxyErrorMessage(availableModels.error)}
+                        </p>
+                      )}
+                      {availableModels.isSuccess && (
+                        <p role="status" className="mb-3 text-sm text-muted-foreground">
+                          {availableModels.data.length === 0
+                            ? "The provider returned no models for this credential."
+                            : `${availableModels.data.length} ${availableModels.data.length === 1 ? "model" : "models"} available`}
+                        </p>
+                      )}
                       <LiteLLMModelNameField
                         selectedProvider={selectedProvider}
                         providerModels={providerModels}
+                        discoveredModels={availableModels.data}
                         getPlaceholder={getPlaceholder}
                       />
                       <DecisionModelNote catalog={decisionCatalog} litellmProvider={pickedLitellmProvider} />
 
                       {/* Conditionally Render "Public Model Name" */}
-                      <ConditionalPublicModelName />
+                      <ConditionalPublicModelName discoveredModels={availableModels.data ?? []} />
 
                       {/* Select Mode */}
                       <MountedFormField label="Mode" name="mode" className="mb-1">
@@ -334,40 +435,12 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                         </div>
                       </div>
 
-                      {/* Credentials */}
-                      <div className="mb-4">
-                        <span className="text-sm text-muted-foreground">
-                          Either select existing credentials OR enter new provider credentials below
-                        </span>
-                      </div>
-
-                      <MountedFormField
-                        label="Existing Credentials"
-                        name="litellm_credential_name"
-                        defaultValue={null}
-                        className="mb-4"
-                      >
-                        {(control) => (
-                          <SearchSelect
-                            inputId={control.id}
-                            placeholder="Select or search for existing credentials"
-                            options={credentialSelectOptions}
-                            value={(control.value as string | null | undefined) ?? ""}
-                            onValueChange={(value) => control.onChange(value === "" ? null : value)}
-                          />
-                        )}
-                      </MountedFormField>
-
                       {/* Only show provider specific fields if no credentials selected */}
                       {!selectedCredentialName && (
                         <>
-                          <div className="flex items-center my-4">
-                            <div className="grow border-t border-border"></div>
-                            <span className="px-4 text-muted-foreground text-sm">OR</span>
-                            <div className="grow border-t border-border"></div>
-                          </div>
                           <ProviderSpecificFields
                             selectedProvider={selectedProvider}
+                            hiddenFieldKeys={hideInlineApiKey ? ["api_key"] : undefined}
                             context="model"
                             onAuthTypeChange={setSelectedAuthTypeId}
                             onCreateCredential={canCreateCredential ? openCredentialModal : undefined}

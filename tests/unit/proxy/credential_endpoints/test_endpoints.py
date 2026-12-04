@@ -1,10 +1,12 @@
 """Tests for the credential management endpoints."""
 
 import json
+from collections.abc import AsyncIterator, Callable
 from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Final
 from unittest.mock import AsyncMock, MagicMock, patch
+from urllib.parse import urlencode
 
 import httpx
 import pytest
@@ -18,6 +20,7 @@ from litellm.models.credentials import CredentialSource
 from litellm.proxy._types import LiteLLM_UserTable, LitellmUserRoles, UserAPIKeyAuth
 from litellm.proxy.auth.user_api_key_auth import user_api_key_auth
 from litellm.proxy.credential_endpoints.endpoints import get_llm_router
+from litellm.proxy.credential_endpoints.model_discovery import model_discovery_http_client
 from litellm.proxy.proxy_server import app
 from litellm.types.utils import CredentialItem
 
@@ -59,6 +62,284 @@ def _delete_credential(name: str, auth=_as_admin):
 
 def _list_credentials():
     return _call_as("GET", "/credentials")
+
+
+def _discover_models(credential_name: str, auth: Callable[[], UserAPIKeyAuth] = _as_admin) -> httpx.Response:
+    query: Final = urlencode({"credential_name": credential_name})
+    return _call_as("GET", f"/credentials/model-discovery?{query}", auth=auth)
+
+
+@pytest.fixture
+def model_discovery_upstream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[[Callable[[httpx.Request], httpx.Response]], None]:
+    def install(handler: Callable[[httpx.Request], httpx.Response]) -> None:
+        async def dependency() -> AsyncIterator[httpx.AsyncClient]:
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=True) as upstream:
+                yield upstream
+
+        monkeypatch.setitem(app.dependency_overrides, model_discovery_http_client, dependency)
+
+    return install
+
+
+@pytest.mark.parametrize(
+    ("provider", "base", "upstream_url"),
+    (
+        ("Deepseek", "https://api.deepseek.com/v1", "https://api.deepseek.com/models"),
+        ("MINIMAX", "https://api.minimaxi.com/anthropic", "https://api.minimax.cn/v1/models"),
+        ("MiniMax", "https://api.minimax.io/v1", "https://api.minimax.io/v1/models"),
+        ("OpenAI_Compatible", "https://api.deepseek.com/v1", "https://api.deepseek.com/models"),
+    ),
+)
+def test_model_discovery_uses_the_fixed_official_endpoint(
+    credential_store: Callable[..., None],
+    model_discovery_upstream: Callable[[Callable[[httpx.Request], httpx.Response]], None],
+    provider: str,
+    base: str,
+    upstream_url: str,
+) -> None:
+    credential: Final = CredentialItem(
+        credential_name="workspace/saved key",
+        credential_values={"api_key": "fixture-provider-key", "api_base": base},
+        credential_info={"custom_llm_provider": provider},
+        source="config",
+    )
+    credential_store(connected=False, in_memory=(credential,))
+
+    def provider_response(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert str(request.url) == upstream_url
+        assert request.headers["authorization"] == "Bearer fixture-provider-key"
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"id": "fixture-text"},
+                    {
+                        "id": "fixture-vision",
+                        "name": "Fixture Vision",
+                        "input_modalities": ["Text", "image"],
+                        "output_modalities": ["Text"],
+                        "ignored_upstream_field": "fixture-provider-key",
+                    },
+                ],
+            },
+        )
+
+    model_discovery_upstream(provider_response)
+    response: Final = _discover_models(credential.credential_name)
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {
+        "data": [
+            {"id": "fixture-text", "name": "fixture-text", "input_modalities": None, "output_modalities": None},
+            {
+                "id": "fixture-vision",
+                "name": "Fixture Vision",
+                "input_modalities": ["text", "image"],
+                "output_modalities": ["text"],
+            },
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    ("provider", "api_base", "host"),
+    (
+        ("QWEN_AI_PLATFORM", None, "dashscope.aliyuncs.com"),
+        ("QWENCLOUD", None, "dashscope-intl.aliyuncs.com"),
+        ("dashscope", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "dashscope-intl.aliyuncs.com"),
+        ("dashscope", "https://ws-fixture.cn-beijing.maas.aliyuncs.com", "ws-fixture.cn-beijing.maas.aliyuncs.com"),
+        (
+            "dashscope",
+            "https://llm-fixture.ap-southeast-1.maas.aliyuncs.com",
+            "llm-fixture.ap-southeast-1.maas.aliyuncs.com",
+        ),
+        ("dashscope", "https://llm-fixture.us-east-1.maas.aliyuncs.com", "dashscope-us.aliyuncs.com"),
+    ),
+)
+def test_model_discovery_collects_dashscope_pages_and_modalities(
+    credential_store: Callable[..., None],
+    model_discovery_upstream: Callable[[Callable[[httpx.Request], httpx.Response]], None],
+    provider: str,
+    api_base: str | None,
+    host: str,
+) -> None:
+    credential: Final = CredentialItem(
+        credential_name="fixture",
+        credential_values={"api_key": "fixture-provider-key", "api_base": api_base},
+        credential_info={"custom_llm_provider": provider},
+        source="config",
+    )
+    credential_store(connected=False, in_memory=(credential,))
+
+    def provider_response(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == host
+        assert request.url.path == "/api/v1/models"
+        assert request.url.params["providers"] == "qwen"
+        page: Final = int(request.url.params["page_no"])
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "output": {
+                    "total": 2,
+                    "page_no": page,
+                    "page_size": 1,
+                    "models": [
+                        {
+                            "model": f"fixture-{page}",
+                            "name": f"Fixture {page}",
+                            "inference_metadata": {
+                                "request_modality": ["Text", "Image"],
+                                "response_modality": ["Text"],
+                            },
+                        }
+                    ],
+                },
+            },
+        )
+
+    model_discovery_upstream(provider_response)
+    response: Final = _discover_models(credential.credential_name)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "data": [
+            {
+                "id": f"fixture-{page}",
+                "name": f"Fixture {page}",
+                "input_modalities": ["text", "image"],
+                "output_modalities": ["text"],
+            }
+            for page in (1, 2)
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    ("provider", "api_base", "auth", "status"),
+    (
+        ("Deepseek", None, _as_non_admin, 403),
+        ("OpenAI", None, _as_admin, 422),
+        ("OpenAI_Compatible", None, _as_admin, 422),
+        ("OpenAI_Compatible", "https://example.invalid", _as_admin, 400),
+        ("Dashscope", None, _as_admin, 400),
+        ("QWENCLOUD", "https://example.invalid", _as_admin, 400),
+        ("QWENCLOUD", "https://ws-fixture.ap-unknown.maas.aliyuncs.com", _as_admin, 400),
+        ("QWENCLOUD", "https://ws-fixture.cn-beijing.maas.aliyuncs.com.example.invalid", _as_admin, 400),
+        ("Deepseek", "https://ws-fixture.cn-beijing.maas.aliyuncs.com", _as_admin, 400),
+        ("MiniMax", "http://api.minimax.cn/v1", _as_admin, 400),
+        ("Deepseek", "https://api.deepseek.com@127.0.0.1", _as_admin, 400),
+    ),
+)
+def test_model_discovery_rejects_requests_before_contacting_a_provider(
+    credential_store: Callable[..., None],
+    model_discovery_upstream: Callable[[Callable[[httpx.Request], httpx.Response]], None],
+    provider: str,
+    api_base: str | None,
+    auth: Callable[[], UserAPIKeyAuth],
+    status: int,
+) -> None:
+    credential: Final = CredentialItem(
+        credential_name="fixture",
+        credential_values={"api_key": "fixture-provider-key", "api_base": api_base},
+        credential_info={"custom_llm_provider": provider},
+        source="config",
+    )
+    credential_store(connected=False, in_memory=(credential,))
+
+    def unexpected_upstream(request: httpx.Request) -> httpx.Response:
+        pytest.fail(f"Unexpected upstream call to {request.url.host}")
+
+    model_discovery_upstream(unexpected_upstream)
+
+    assert _discover_models(credential.credential_name, auth).status_code == status
+
+
+@pytest.mark.parametrize("upstream_status", (302, 401, 200))
+def test_model_discovery_does_not_follow_redirects_or_expose_upstream_failures(
+    credential_store: Callable[..., None],
+    model_discovery_upstream: Callable[[Callable[[httpx.Request], httpx.Response]], None],
+    upstream_status: int,
+) -> None:
+    credential: Final = CredentialItem(
+        credential_name="fixture",
+        credential_values={"api_key": "fixture-provider-key"},
+        credential_info={"custom_llm_provider": "deepseek"},
+        source="config",
+    )
+    credential_store(connected=False, in_memory=(credential,))
+
+    def provider_response(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "api.deepseek.com"
+        return httpx.Response(
+            upstream_status,
+            headers={"Location": "https://example.invalid/models"},
+            json={"data": [{"id": "bad model id", "provider_key": "fixture-provider-key"}]},
+        )
+
+    model_discovery_upstream(provider_response)
+    response: Final = _discover_models(credential.credential_name)
+
+    assert response.status_code == 502
+    assert "fixture-provider-key" not in response.text
+    assert "bad model id" not in response.text
+
+
+def test_model_discovery_does_not_use_a_deleted_database_credential(
+    credential_store: Callable[..., None],
+    model_discovery_upstream: Callable[[Callable[[httpx.Request], httpx.Response]], None],
+) -> None:
+    stale_credential: Final = CredentialItem(
+        credential_name="stale",
+        credential_values={"api_key": "fixture-provider-key"},
+        credential_info={"custom_llm_provider": "deepseek"},
+        source="db",
+    )
+    credential_store(in_memory=(stale_credential,))
+
+    def unexpected_upstream(request: httpx.Request) -> httpx.Response:
+        pytest.fail(f"Unexpected upstream call to {request.url.host}")
+
+    model_discovery_upstream(unexpected_upstream)
+
+    assert _discover_models(stale_credential.credential_name).status_code == 404
+
+
+def test_model_discovery_bounds_catalog_pagination(
+    credential_store: Callable[..., None],
+    model_discovery_upstream: Callable[[Callable[[httpx.Request], httpx.Response]], None],
+) -> None:
+    credential: Final = CredentialItem(
+        credential_name="fixture",
+        credential_values={"api_key": "fixture-provider-key"},
+        credential_info={"custom_llm_provider": "qwen_ai_platform"},
+        source="config",
+    )
+    credential_store(connected=False, in_memory=(credential,))
+
+    def provider_response(request: httpx.Request) -> httpx.Response:
+        page: Final = int(request.url.params["page_no"])
+        assert page <= 10
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "output": {
+                    "total": 1_001,
+                    "page_no": page,
+                    "page_size": 100,
+                    "models": [{"model": f"fixture-{page}"}],
+                },
+            },
+        )
+
+    model_discovery_upstream(provider_response)
+
+    assert _discover_models(credential.credential_name).status_code == 502
 
 
 def _prisma_without_credential_rows() -> MagicMock:

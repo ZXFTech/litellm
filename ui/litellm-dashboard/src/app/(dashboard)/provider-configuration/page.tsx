@@ -323,7 +323,10 @@ export default function ProviderConfigurationPage() {
   };
 
   return (
-    <div lang={language} className="flex w-full flex-col gap-5 px-4 py-6 sm:px-12">
+    <div
+      lang={language}
+      className="mx-auto flex w-[calc(100%-2rem)] max-w-[1200px] flex-col gap-5 py-6 lg:w-[calc(100%-3rem)] min-[1600px]:w-[calc(100%-4rem)]"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">{labels.title}</h1>
         <Segmented<Language>
@@ -340,7 +343,7 @@ export default function ProviderConfigurationPage() {
             {canCreate && <TabsTrigger value={API_KEY_TAB}>api key 管理</TabsTrigger>}
           </TabsList>
         </div>
-        <TabsContent value={PARAMETERS_TAB} className="w-full max-w-6xl space-y-5 pt-4">
+        <TabsContent value={PARAMETERS_TAB} className="space-y-5 pt-4">
           <Card>
             <CardContent className="space-y-5">
               <div className="space-y-2">
@@ -426,7 +429,7 @@ export default function ProviderConfigurationPage() {
         </TabsContent>
         {canCreate && (
           <TabsContent value={API_KEY_TAB} className="pt-4" lang="en">
-            <AddModelPanel />
+            <AddModelPanel hideInlineApiKey />
           </TabsContent>
         )}
       </Tabs>

@@ -26,6 +26,13 @@ beforeEach(() => {
             default_model_placeholder: "test-claude",
             credential_fields: [{ key: "api_key", label: "API Key", field_type: "password", required: true }],
           },
+          {
+            provider: "DeepSeek",
+            provider_display_name: "DeepSeek",
+            litellm_provider: "deepseek",
+            default_model_placeholder: "deepseek-model",
+            credential_fields: [{ key: "api_key", label: "API Key", field_type: "password", required: true }],
+          },
         ]);
       case "/team/list":
         return Response.json([]);
@@ -34,7 +41,21 @@ beforeEach(() => {
       case "/tag/list":
         return Response.json({});
       case "/credentials":
-        return Response.json({ credentials: [] });
+        return Response.json({
+          credentials: [{ credential_name: "saved-deepseek", credential_info: { custom_llm_provider: "deepseek" } }],
+        });
+      case "/credentials/model-discovery":
+        if (url.searchParams.get("credential_name") !== "saved-deepseek") return new Response(null, { status: 404 });
+        return Response.json({
+          data: [
+            {
+              id: "deepseek-fixture",
+              name: "DeepSeek Fixture Model",
+              input_modalities: ["text", "image"],
+              output_modalities: ["text"],
+            },
+          ],
+        });
       case "/models":
       case "/v1/models":
         return Response.json({ data: [] });
@@ -114,7 +135,7 @@ it("opens the complete Add Model form by keyboard and preserves the selected mod
   const form = within(await screen.findByRole("tabpanel", { name: "api key 管理" }));
   expect(form.getByRole("heading", { name: "Add Model" })).toBeVisible();
   expect(form.getByRole("combobox", { name: "Existing Credentials" })).toBeVisible();
-  expect(await form.findByLabelText("API Key")).toBeVisible();
+  expect(form.queryByLabelText("API Key")).not.toBeInTheDocument();
   expect(form.getByRole("button", { name: "Test Connect" })).toBeVisible();
   expect(form.getByRole("button", { name: "Add Model" })).toBeVisible();
   await user.click(form.getByRole("button", { name: "Advanced Settings" }));
@@ -124,6 +145,32 @@ it("opens the complete Add Model form by keyboard and preserves the selected mod
   expect(screen.getByRole("button", { name: "minimax_image/image-01" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.queryByRole("heading", { name: "Add Model" })).not.toBeInTheDocument();
   await waitFor(() => expect(onUrlUpdate.mock.lastCall?.[0].searchParams.toString()).toBe(""));
+});
+
+it("fetches the selected credential's model list and shows the selected model's modalities", async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "api-key-management" } });
+  const form = within(await screen.findByRole("tabpanel", { name: "api key 管理" }));
+  const fetchModels = form.getByRole("button", { name: "Fetch available models" });
+  expect(fetchModels).toBeDisabled();
+
+  await user.click(form.getByRole("combobox", { name: "Existing Credentials" }));
+  await user.click(await screen.findByRole("option", { name: "saved-deepseek" }));
+  expect(form.getByRole("combobox", { name: /^Provider/ })).toHaveValue("DeepSeek");
+  await user.click(fetchModels);
+  expect(await form.findByRole("status")).toHaveTextContent("1 model available");
+
+  await user.click(form.getByRole("combobox", { name: "Select models" }));
+  const option = await screen.findByRole("option", { name: /^deepseek-fixture/ });
+  expect(option).toHaveTextContent("DeepSeek Fixture Model");
+  await user.click(option);
+  await user.keyboard("{Escape}");
+
+  expect(form.getByRole("columnheader", { name: "Input Modalities" })).toBeVisible();
+  expect(form.getByRole("columnheader", { name: "Output Modalities" })).toBeVisible();
+  const row = within(form.getByRole("row", { name: /deepseek-fixture/ }));
+  expect(row.getByRole("cell", { name: /text.*image/i })).toBeVisible();
+  expect(row.getByRole("cell", { name: /^text$/i })).toBeVisible();
 });
 
 it("keeps a view-only admin on model parameters when opening the API key tab URL", () => {

@@ -441,14 +441,15 @@ describe("AddModelForm", () => {
 
     it("selecting by display name sets litellm_credential_name to the credential name", async () => {
       const { user, input, form } = await openPicker();
-      expect(screen.getByText("OR")).toBeInTheDocument();
+      expect(screen.getByLabelText(/OpenAI API Key/)).toBeVisible();
 
       await user.type(input, "prod open");
       await user.click(await screen.findByRole("option", { name: /test-credential/ }));
 
       expect(input).toHaveValue("Prod OpenAI");
       expect(form.getValues("litellm_credential_name")).toBe("test-credential");
-      expect(screen.queryByText("OR")).not.toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: /^Provider/ })).toHaveValue("OpenAI");
+      expect(screen.queryByLabelText(/OpenAI API Key/)).not.toBeInTheDocument();
     });
   });
 
@@ -832,12 +833,12 @@ describe("AddModelForm", () => {
       vi.mocked(testConnectionRequest).mockClear();
     });
 
-    const renderForm = async (selectedProvider: Providers = Providers.OpenAI) => {
+    const renderForm = async (selectedProvider: Providers = Providers.OpenAI, credentials?: CredentialItem[]) => {
       const mockUseAuthorized = vi.mocked(await import("@/app/(dashboard)/hooks/useAuthorized"));
       mockUseAuthorized.default.mockReturnValue(mockAuthorizedUser("proxy_admin", "user-1", true));
       const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
       const props = { ...createTestProps(), selectedProvider };
-      renderWithProviders(<AddModelForm {...props} />);
+      renderWithProviders(<AddModelForm {...props} credentials={credentials ?? props.credentials} />);
       await screen.findByText("Provider");
       return { user, props, clickTestConnect: () => user.click(screen.getByTestId("test-connect-btn")) };
     };
@@ -938,7 +939,13 @@ describe("AddModelForm", () => {
 
     it("asks for a credential before testing a credential-only auth type", async () => {
       const errorToast = vi.spyOn(toast, "error");
-      const { user, clickTestConnect } = await renderForm(Providers.MICROSOFT_365_COPILOT);
+      const { user, clickTestConnect } = await renderForm(Providers.MICROSOFT_365_COPILOT, [
+        {
+          credential_name: "copilot-credential",
+          credential_info: { custom_llm_provider: "microsoft_365_copilot" },
+          credential_values: {},
+        },
+      ]);
       await pickProvider(user, /Microsoft 365 Copilot/);
       await pickModel(user, "gpt-4");
       expect(await screen.findByRole("button", { name: "Create credential" })).toBeInTheDocument();
@@ -950,10 +957,10 @@ describe("AddModelForm", () => {
       errorToast.mockRestore();
 
       await user.click(screen.getByPlaceholderText("Select or search for existing credentials"));
-      await user.click(await screen.findByRole("option", { name: /test-credential/ }));
+      await user.click(await screen.findByRole("option", { name: "copilot-credential" }));
       await clickTestConnect();
 
-      await expectTestRun({ litellm_credential_name: "test-credential" });
+      await expectTestRun({ litellm_credential_name: "copilot-credential" });
     });
 
     it("runs the connection test with a credential just created from the credential dialog", async () => {

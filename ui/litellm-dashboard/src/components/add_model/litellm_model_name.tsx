@@ -6,21 +6,31 @@ import { requiredRule } from "../common_components/formRules";
 import { labelWithHint } from "@/components/shared/form/LabelWithHint";
 import { MountedFormField, type MountedFormValues } from "../common_components/MountedFormField";
 import { Providers } from "../provider_info_helpers";
+import type { AvailableProviderModel } from "./availableModels";
 
 interface LiteLLMModelNameFieldProps {
   selectedProvider: string | null;
   providerModels: string[];
+  discoveredModels?: readonly AvailableProviderModel[];
   getPlaceholder: (provider: string) => string;
 }
 
 const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
   selectedProvider,
   providerModels,
+  discoveredModels,
   getPlaceholder,
 }) => {
   const form = useFormContext<MountedFormValues>();
   const modelValue = useWatch({ control: form.control, name: "model" });
   const selectedModels = Array.isArray(modelValue) ? modelValue : [modelValue];
+  const modelOptions = discoveredModels
+    ? discoveredModels.map(({ id, name }) => ({ label: id, value: id, description: name !== id ? name : undefined }))
+    : providerModels.map((model) => ({ label: model, value: model }));
+  const usesTextEntry =
+    selectedProvider === Providers.Azure ||
+    selectedProvider === Providers.OpenAI_Compatible ||
+    selectedProvider === Providers.Ollama;
 
   const handleModelChange = (value: string | string[]) => {
     // Ensure value is always treated as an array
@@ -115,28 +125,18 @@ const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
         }}
         className="mb-0"
       >
-        {(control) =>
-          selectedProvider === Providers.Azure ||
-          selectedProvider === Providers.OpenAI_Compatible ||
-          selectedProvider === Providers.Ollama ? (
-            <Input
-              id={control.id}
-              value={(control.value as string | undefined) ?? ""}
-              onBlur={control.onBlur}
-              placeholder={selectedProvider === null ? "Select a provider first" : getPlaceholder(selectedProvider)}
-              onChange={(event) => {
-                control.onChange(event);
-                if (selectedProvider === Providers.Azure) {
-                  handleAzureDeploymentNameChange(event);
-                }
-              }}
-            />
-          ) : providerModels.length > 0 && !(typeof control.value === "string" && control.value !== "") ? (
+        {(control) => {
+          const typedModel = typeof control.value === "string" ? control.value : "";
+          const showPicker =
+            discoveredModels !== undefined || (!usesTextEntry && modelOptions.length > 0 && !typedModel);
+          const pickedModels = Array.isArray(control.value) ? control.value : typedModel ? [typedModel] : [];
+          return showPicker ? (
             <MultiSelect
               id={control.id}
               placeholder="Select models"
               emptyText="No models found"
-              value={Array.isArray(control.value) ? control.value : []}
+              descriptionPosition={discoveredModels ? "inline" : "below"}
+              value={pickedModels}
               onValueChange={(value: string[]) => {
                 control.onChange(value);
                 handleModelChange(value);
@@ -150,10 +150,7 @@ const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
                   label: `All ${selectedProvider ?? "provider"} Models (Wildcard)`,
                   value: "all-wildcard",
                 },
-                ...providerModels.map((model) => ({
-                  label: model,
-                  value: model,
-                })),
+                ...modelOptions,
               ]}
               className="w-full"
             />
@@ -161,12 +158,17 @@ const LiteLLMModelNameField: React.FC<LiteLLMModelNameFieldProps> = ({
             <Input
               id={control.id}
               value={(control.value as string | undefined) ?? ""}
-              onChange={control.onChange}
+              onChange={(event) => {
+                control.onChange(event);
+                if (selectedProvider === Providers.Azure) {
+                  handleAzureDeploymentNameChange(event);
+                }
+              }}
               onBlur={control.onBlur}
               placeholder={selectedProvider === null ? "Select a provider first" : getPlaceholder(selectedProvider)}
             />
-          )
-        }
+          );
+        }}
       </MountedFormField>
 
       {selectedModels.includes("custom") && (
