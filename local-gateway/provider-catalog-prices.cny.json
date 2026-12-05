@@ -1,0 +1,125 @@
+{
+  "currency": "CNY",
+  "verified_on": "2026-12-05",
+  "providers": {
+    "minimax": {
+      "source_url": "https://platform.minimax.cn/docs/pricing/overview",
+      "cache_billing_source_url": "https://platform.minimax.cn/docs/api-reference/text-prompt-caching",
+      "models": {
+        "MiniMax-M4": {
+          "rates_per_million_tokens": {
+            "input_cost_per_token": 5,
+            "output_cost_per_token": 20,
+            "cache_read_input_token_cost": 0.3,
+            "cache_creation_input_token_cost": 5
+          }
+        },
+        "MiniMax-M3.1-Flash": {
+          "rates_per_million_tokens": {
+            "input_cost_per_token": 1,
+            "output_cost_per_token": 4,
+            "cache_read_input_token_cost": 0.1,
+            "cache_creation_input_token_cost": 1
+          }
+        },
+        "MiniMax-M3": {
+          "rates_per_million_tokens": {
+            "input_cost_per_token": 2.1,
+            "output_cost_per_token": 8.4,
+            "cache_read_input_token_cost": 0.42,
+            "cache_creation_input_token_cost": 2.1,
+            "input_cost_per_token_above_512k_tokens": 4.2,
+            "output_cost_per_token_above_512k_tokens": 16.8,
+            "cache_read_input_token_cost_above_512k_tokens": 0.84,
+            "cache_creation_input_token_cost_above_512k_tokens": 4.2,
+            "input_cost_per_token_priority": 3.15,
+            "output_cost_per_token_priority": 12.6,
+            "cache_read_input_token_cost_priority": 0.63,
+            "cache_creation_input_token_cost_priority": 3.15,
+            "input_cost_per_token_above_512k_tokens_priority": 6.3,
+            "output_cost_per_token_above_512k_tokens_priority": 25.2,
+            "cache_read_input_token_cost_above_512k_tokens_priority": 1.26,
+            "cache_creation_input_token_cost_above_512k_tokens_priority": 6.3
+          }
+        }
+      }
+    },
+    "deepseek": {
+      "source_url": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/",
+      "off_peak_windows": {
+        "hours_utc": [
+          "04:00-06:00",
+          "10:00-01:00"
+        ],
+        "windows": [
+          {
+            "hours_utc": [
+              "00:00-00:00"
+            ],
+            "weekdays": [
+              6,
+              7
+            ]
+          }
+        ],
+        "weekday_timezone": "Asia/Shanghai"
+      },
+      "holiday_calendars": [
+        {
+          "source_url": "https://www.beijing.gov.cn/zhengce/zhengcefagui/202511/t20251104_4258873.html",
+          "date_ranges": [
+            ["2026-01-01", "2026-01-03"],
+            ["2026-02-15", "2026-02-23"],
+            ["2026-04-04", "2026-04-06"],
+            ["2026-05-01", "2026-05-05"],
+            ["2026-06-19", "2026-06-21"],
+            ["2026-09-25", "2026-09-27"],
+            ["2026-10-01", "2026-10-07"]
+          ]
+        },
+        {
+          "source_url": "https://big5.www.gov.cn/gate/big5/www.gov.cn/zhengce/content/202611/content_7085101.htm",
+          "date_ranges": [
+            ["2027-01-01", "2027-01-03"],
+            ["2027-02-05", "2027-02-13"],
+            ["2027-04-03", "2027-04-05"],
+            ["2027-05-01", "2027-05-05"],
+            ["2027-06-09", "2027-06-09"],
+            ["2027-09-15", "2027-09-15"],
+            ["2027-10-01", "2027-10-07"]
+          ]
+        }
+      ],
+      "models": {
+        "deepseek-flash": {
+          "rates_per_million_tokens": {
+            "input_cost_per_token": 2,
+            "output_cost_per_token": 8,
+            "cache_read_input_token_cost": 0.04,
+            "cache_creation_input_token_cost": 2
+          },
+          "off_peak_rates_per_million_tokens": {
+            "input_cost_per_token": 1,
+            "output_cost_per_token": 4,
+            "cache_read_input_token_cost": 0.02,
+            "cache_creation_input_token_cost": 1
+          }
+        },
+        "deepseek-v4-pro": {
+          "rates_per_million_tokens": {
+            "input_cost_per_token": 9,
+            "output_cost_per_token": 27,
+            "cache_read_input_token_cost": 0.3,
+            "cache_creation_input_token_cost": 9
+          },
+          "off_peak_rates_per_million_tokens": {
+            "input_cost_per_token": 4.5,
+            "output_cost_per_token": 13.5,
+            "cache_read_input_token_cost": 0.15,
+            "cache_creation_input_token_cost": 4.5
+          }
+        }
+      }
+    }
+  }
+}

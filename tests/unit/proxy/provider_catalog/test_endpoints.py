@@ -32,7 +32,17 @@ def _client(role: LitellmUserRoles, rows: Sequence[Mapping[str, object]]) -> Tes
 def test_model_discovery_keeps_existing_fields_and_explicit_empty_modalities() -> None:
     model: Final = {
         "model_id": "org/sample-model",
-        "manual_data": {"input_modalities": ["text", "image"], "output_modalities": [], "mode": "chat"},
+        "manual_data": {
+            "input_modalities": ["text", "image"],
+            "output_modalities": [],
+            "mode": "chat",
+            "pricing": {
+                "currency": "CNY",
+                "source_url": "https://example.test/prices",
+                "verified_on": "2026-01-01",
+                "rates": {"input_cost_per_token": 0.000002},
+            },
+        },
         "upstream_data": {"name": "Sample", "input_modalities": ["text"], "output_modalities": ["text"]},
         "upstream_present": True,
         "version": 2,
@@ -103,11 +113,39 @@ def test_model_inventory_combines_upstream_metadata_with_manual_overrides() -> N
                 "mode": None,
                 "capabilities": {"supports_tools": True, "supports_vision": False},
                 "parameters": {"temperature": {"type": "number"}, "reasoning_effort": {"options": ["low", "high"]}},
+                "pricing": None,
                 "upstream_present": True,
                 "version": 3,
             }
         ]
     }
+
+
+def test_catalog_price_write_distinguishes_free_tokens_from_invalid_rates() -> None:
+    route: Final = "/provider-catalog/providers/sample/models/sample-model"
+    pricing: Final = {
+        "currency": "CNY",
+        "source_url": "https://example.test/prices",
+        "verified_on": "2026-01-01",
+        "rates": {"input_cost_per_token": 0},
+    }
+    record: Final = {
+        "model_id": "sample-model",
+        "manual_data": {"pricing": pricing},
+        "upstream_data": {},
+        "upstream_present": True,
+        "version": 1,
+    }
+    with _client(LitellmUserRoles.PROXY_ADMIN, (record,)) as client:
+        saved: Final = client.put(route, json={"pricing": pricing})
+        rejected: Final = client.put(
+            route, json={"pricing": {**pricing, "rates": {"input_cost_per_token": -0.000001}}}
+        )
+
+    assert saved.status_code == 200
+    assert saved.json()["pricing"]["rates"]["input_cost_per_token"] == 0
+    assert saved.json()["pricing"]["currency"] == "CNY"
+    assert rejected.status_code == 422
 
 
 def test_provider_profile_with_api_base_passes_proxy_request_checks() -> None:

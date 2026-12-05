@@ -28679,6 +28679,7 @@ export interface components {
             parameters?: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
+            pricing?: components["schemas"]["CatalogPricing"] | null;
             /** Upstream Present */
             upstream_present?: boolean | null;
             /** Version */
@@ -28702,6 +28703,7 @@ export interface components {
             parameters?: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
+            pricing?: components["schemas"]["CatalogPricing"] | null;
             /**
              * Version
              * @default 0
@@ -28712,6 +28714,91 @@ export interface components {
         CatalogModels: {
             /** Data */
             data: components["schemas"]["CatalogModel"][];
+        };
+        /** CatalogOffPeakPricing */
+        CatalogOffPeakPricing: {
+            /** Cache Creation Input Token Cost */
+            cache_creation_input_token_cost?: number | null;
+            /** Cache Read Input Token Cost */
+            cache_read_input_token_cost?: number | null;
+            /** Hours Utc */
+            hours_utc?: string | string[] | null;
+            /** Input Cost Per Token */
+            input_cost_per_token?: number | null;
+            /** Output Cost Per Reasoning Token */
+            output_cost_per_reasoning_token?: number | null;
+            /** Output Cost Per Token */
+            output_cost_per_token?: number | null;
+            /** Weekday Timezone */
+            weekday_timezone?: string | null;
+            /** Windows */
+            windows?: components["schemas"]["CatalogOffPeakWindow"][] | null;
+        };
+        /** CatalogOffPeakWindow */
+        CatalogOffPeakWindow: {
+            /** Hours Utc */
+            hours_utc: string | string[];
+            /** Weekdays */
+            weekdays?: number[] | null;
+        };
+        /** CatalogPricing */
+        CatalogPricing: {
+            /**
+             * Currency
+             * @enum {string}
+             */
+            currency: "CNY" | "USD";
+            /**
+             * Off Peak Holidays
+             * @default []
+             */
+            off_peak_holidays: string[];
+            off_peak_pricing?: components["schemas"]["CatalogOffPeakPricing"] | null;
+            rates: components["schemas"]["CatalogTokenRates"];
+            /** Source Url */
+            source_url: string;
+            /**
+             * Verified On
+             * Format: date
+             */
+            verified_on: string;
+        };
+        /** CatalogTokenRates */
+        CatalogTokenRates: {
+            /** Cache Creation Input Token Cost */
+            cache_creation_input_token_cost?: number | null;
+            /** Cache Creation Input Token Cost Above 512K Tokens */
+            cache_creation_input_token_cost_above_512k_tokens?: number | null;
+            /** Cache Creation Input Token Cost Above 512K Tokens Priority */
+            cache_creation_input_token_cost_above_512k_tokens_priority?: number | null;
+            /** Cache Creation Input Token Cost Priority */
+            cache_creation_input_token_cost_priority?: number | null;
+            /** Cache Read Input Token Cost */
+            cache_read_input_token_cost?: number | null;
+            /** Cache Read Input Token Cost Above 512K Tokens */
+            cache_read_input_token_cost_above_512k_tokens?: number | null;
+            /** Cache Read Input Token Cost Above 512K Tokens Priority */
+            cache_read_input_token_cost_above_512k_tokens_priority?: number | null;
+            /** Cache Read Input Token Cost Priority */
+            cache_read_input_token_cost_priority?: number | null;
+            /** Input Cost Per Token */
+            input_cost_per_token?: number | null;
+            /** Input Cost Per Token Above 512K Tokens */
+            input_cost_per_token_above_512k_tokens?: number | null;
+            /** Input Cost Per Token Above 512K Tokens Priority */
+            input_cost_per_token_above_512k_tokens_priority?: number | null;
+            /** Input Cost Per Token Priority */
+            input_cost_per_token_priority?: number | null;
+            /** Output Cost Per Reasoning Token */
+            output_cost_per_reasoning_token?: number | null;
+            /** Output Cost Per Token */
+            output_cost_per_token?: number | null;
+            /** Output Cost Per Token Above 512K Tokens */
+            output_cost_per_token_above_512k_tokens?: number | null;
+            /** Output Cost Per Token Above 512K Tokens Priority */
+            output_cost_per_token_above_512k_tokens_priority?: number | null;
+            /** Output Cost Per Token Priority */
+            output_cost_per_token_priority?: number | null;
         };
         /** ChangePasswordRequest */
         ChangePasswordRequest: {

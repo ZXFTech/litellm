@@ -86,6 +86,34 @@ REPLACEMENTS: Final = MappingProxyType({
         "            else n\n"
         "        )\n",
     ),),
+    "litellm_core_utils/litellm_logging.py": (
+        (
+            "    custom_model_info: ModelInfo | None = None\n",
+            "    custom_model_info: ModelInfo | None = None\n"
+            "    provider_catalog_model_info: ModelInfo | None = None\n",
+        ),
+        (
+            "        custom_pricing: Final = self.custom_pricing_for(priced_result)\n",
+            "        catalog_model_info: Final = (\n"
+            "            None if self.spilled_over_ptu_for(priced_result) else self.provider_catalog_model_info\n"
+            "        )\n"
+            "        custom_pricing: Final = catalog_model_info is not None or self.custom_pricing_for(priced_result)\n",
+        ),
+        (
+            '                "custom_cost_per_token": self.custom_cost_per_token if custom_pricing else None,\n'
+            '                "custom_cost_per_second": self.custom_cost_per_second if custom_pricing else None,\n'
+            '                "requested_model_info_override": self.custom_model_info if custom_pricing else None,\n',
+            '                "custom_cost_per_token": (\n'
+            "                    self.custom_cost_per_token if custom_pricing and catalog_model_info is None else None\n"
+            "                ),\n"
+            '                "custom_cost_per_second": (\n'
+            "                    self.custom_cost_per_second if custom_pricing and catalog_model_info is None else None\n"
+            "                ),\n"
+            '                "requested_model_info_override": (\n'
+            "                    catalog_model_info if catalog_model_info is not None else self.custom_model_info\n"
+            "                ) if custom_pricing else None,\n",
+        ),
+    ),
     "types/utils.py": (
         *PRICING_REPLACEMENTS,
         (
@@ -105,11 +133,20 @@ REPLACEMENTS: Final = MappingProxyType({
             '            return urlunsplit(parsed_base._replace(path="/v1/chat/completions"))\n',
         ),
     ),
-    "utils.py": ((
-        "        or custom_llm_provider in litellm.openai_compatible_providers\n",
-        "        or custom_llm_provider in litellm.openai_compatible_providers\n"
-        "        or custom_llm_provider in litellm._custom_providers\n",
-    ),),
+    "utils.py": (
+        (
+            "        or custom_llm_provider in litellm.openai_compatible_providers\n",
+            "        or custom_llm_provider in litellm.openai_compatible_providers\n"
+            "        or custom_llm_provider in litellm._custom_providers\n",
+        ),
+        (
+            "            from litellm.llms.github_copilot.per_user_auth import aattach_github_copilot_user_session\n",
+            "            from litellm.llms.github_copilot.per_user_auth import aattach_github_copilot_user_session\n"
+            "            from litellm.proxy.provider_catalog.pricing_runtime import resolve_request_catalog_pricing\n"
+            "\n"
+            "            logging_obj.provider_catalog_model_info = await resolve_request_catalog_pricing(kwargs, call_type)\n",
+        ),
+    ),
     "proxy/public_endpoints/public_endpoints.py": (
         (
             "from litellm.litellm_core_utils.get_blog_posts import (\n"

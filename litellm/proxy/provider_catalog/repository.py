@@ -1,16 +1,18 @@
 from collections.abc import Mapping, Sequence
 from typing import Final, Protocol
 
-from pydantic import BaseModel, ConfigDict, TypeAdapter
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 from litellm.litellm_core_utils.safe_json_dumps import safe_dumps
 from litellm.proxy.credential_endpoints.model_discovery import DiscoveredModel, DiscoveredModels, ModelId
 
 from .types import (
+    ApiBase,
     CatalogModel,
     CatalogModelFields,
     CatalogModels,
     CatalogModelWrite,
+    CatalogPricing,
     ProviderProfile,
     ProviderProfiles,
     ProviderWrite,
@@ -45,6 +47,7 @@ class _ModelRecord(BaseModel):
             mode=manual.mode or upstream.mode,
             capabilities={**upstream.capabilities, **manual.capabilities},
             parameters={**upstream.parameters, **manual.parameters},
+            pricing=manual.pricing,
             upstream_present=self.upstream_present,
             version=self.version,
         )
@@ -58,6 +61,7 @@ class _ProviderModelsRecord(BaseModel):
 
 _PROFILES: Final = TypeAdapter(tuple[ProviderProfile, ...])
 _MODEL_RECORDS: Final = TypeAdapter(tuple[_ModelRecord, ...])
+_API_BASE: Final = TypeAdapter(ApiBase | None)
 _INSERT_PROFILE: Final = """
 INSERT INTO "LiteLLM_ProviderCatalog"
     (id, provider, name, api_base, credential_name, sync_interval_minutes, next_sync_at, version)
@@ -149,6 +153,26 @@ WHERE provider_id = (SELECT id FROM selected)
   AND (upstream_present IS DISTINCT FROM FALSE OR version > 0)
 ORDER BY model_id
 """
+_SCOPED_PRICING: Final = """
+WITH candidates AS (
+    SELECT id, CASE WHEN credential_name IS NOT DISTINCT FROM $4::text THEN 0 ELSE 1 END AS rank
+    FROM "LiteLLM_ProviderCatalog"
+    WHERE provider = $1::text
+      AND api_base IS NOT DISTINCT FROM $3::text
+      AND (credential_name IS NULL OR credential_name = $4::text)
+), selected AS (
+    SELECT min(id) AS id
+    FROM candidates
+    WHERE rank = (SELECT min(rank) FROM candidates)
+    HAVING count(*) = 1
+)
+SELECT manual_data -> 'pricing' AS pricing
+FROM "LiteLLM_ProviderCatalogModel"
+WHERE provider_id = (SELECT id FROM selected)
+  AND model_id = $2::text
+  AND (upstream_present IS DISTINCT FROM FALSE OR version > 0)
+  AND manual_data -> 'pricing' ->> 'currency' = $5::text
+"""
 
 
 class ProviderCatalogRepository:
@@ -217,3 +241,20 @@ class ProviderCatalogRepository:
                 for model in models
             )
         )
+
+    async def resolve_pricing(
+        self,
+        provider: str,
+        model_id: str,
+        api_base: str | None,
+        credential_name: str | None,
+        currency: str,
+    ) -> CatalogPricing | None:
+        try:
+            normalized_base: Final = _API_BASE.validate_python(api_base)
+            rows: Final = await self.database.query_raw(
+                _SCOPED_PRICING, provider, model_id, normalized_base, credential_name, currency
+            )
+            return CatalogPricing.model_validate(rows[0].get("pricing")) if rows else None
+        except ValidationError:
+            return None
