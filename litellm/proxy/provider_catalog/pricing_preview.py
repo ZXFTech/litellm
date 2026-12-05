@@ -28,16 +28,18 @@ _AMOUNT: Final = TypeAdapter(TokenAmount)
 _MODEL_INFO: Final = TypeAdapter(ModelInfo)
 _UNIT_FIELDS: Final[Mapping[str, Literal["image", "second", "character", "page", "query"]]] = MappingProxyType(
     {
+        "annotation_cost_per_page": "page",
+        "cost_per_second": "second",
         "input_cost_per_audio_per_second": "second",
         "input_cost_per_character": "character",
         "input_cost_per_image": "image",
-        "input_cost_per_page": "page",
         "input_cost_per_query": "query",
         "input_cost_per_second": "second",
+        "input_cost_per_video_per_second": "second",
+        "ocr_cost_per_page": "page",
         "output_cost_per_audio_per_second": "second",
         "output_cost_per_character": "character",
         "output_cost_per_image": "image",
-        "output_cost_per_page": "page",
         "output_cost_per_query": "query",
         "output_cost_per_second": "second",
         "output_cost_per_video_per_second": "second",

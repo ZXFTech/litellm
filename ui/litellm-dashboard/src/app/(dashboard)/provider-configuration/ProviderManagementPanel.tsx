@@ -1,14 +1,15 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useMutation, useMutationState, useQuery, useQueryClient, type Mutation } from "@tanstack/react-query";
+import type { ColumnDef } from "@tanstack/react-table";
 import { Info } from "lucide-react";
 import { useCredentials } from "@/app/(dashboard)/hooks/credentials/useCredentials";
 import { useProviderFields } from "@/app/(dashboard)/hooks/providers/useProviderFields";
-import { ModelPricing, useModelPricingPreview } from "@/components/model_pricing";
+import { ModelPricing, ModelPricingRecovery, useModelPricingPreview } from "@/components/model_pricing";
+import { DataTable } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
 import { ButtonFeedbackIcon } from "@/components/ui/button-feedback-icon";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  NUMERIC_CELL_CLASS,
   TABLE_FRAME_CLASS,
   Table,
   TableBody,
@@ -86,6 +87,38 @@ function CatalogTable({ label, busy, children }: { label: string; busy: boolean;
   );
 }
 
+type CatalogModelRow = {
+  model: CatalogModelDetails;
+  quote: ComponentProps<typeof ModelPricing>;
+};
+
+function CatalogStatusHeader({ labels }: { labels: ManagementLabels }) {
+  const helpId = useId();
+  return (
+    <span className="inline-flex items-center gap-1" role="group" aria-label={labels.upstream}>
+      {labels.upstream}
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger
+            type="button"
+            aria-label={labels.upstreamHelpLabel}
+            aria-describedby={helpId}
+            className="inline-flex size-6 cursor-help items-center justify-center rounded-sm text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <Info aria-hidden="true" className="size-4" />
+          </TooltipTrigger>
+          <TooltipContent side="bottom" aria-hidden="true">
+            {labels.upstreamHelp}
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+      <span id={helpId} hidden>
+        {labels.upstreamHelp}
+      </span>
+    </span>
+  );
+}
+
 const isActive = ({ status }: SyncRun) => status === "queued" || status === "running";
 const isAccessDenied = (error: unknown) => error instanceof ApiError && (error.status === 401 || error.status === 403);
 const notifiedSyncRequests = new WeakSet<Mutation>();
@@ -104,7 +137,6 @@ function ProviderDetails({
   const labels = managementCopy[language];
   const queryClient = useQueryClient();
   const sectionId = useId();
-  const upstreamHelpId = useId();
   const [modelEditor, setModelEditor] = useState<"new" | CatalogModelDetails | null>(null);
   const modelsKey = [...providerCatalogKey, "models", userId, profile.id] as const;
   const historyKey = [...providerCatalogKey, "history", userId, profile.id] as const;
@@ -169,7 +201,71 @@ function ProviderDetails({
       : null,
     userId,
   );
-  const pricesByModel = new Map(pricing.data?.data.map((row) => [row.model, row]));
+  const quoteRows = pricing.data?.data;
+  const modelRows = useMemo<CatalogModelRow[]>(() => {
+    const pricesByModel = new Map(quoteRows?.map((row) => [row.model, row]));
+    return (visibleModels ?? []).map((model) => ({
+      model,
+      quote: {
+        pricing: pricesByModel.get(model.id),
+        isPending: pricing.isPending,
+        isError: pricing.isError,
+      },
+    }));
+  }, [visibleModels, quoteRows, pricing.isPending, pricing.isError]);
+  const modelColumns = useMemo<ColumnDef<CatalogModelRow>[]>(
+    () => [
+      {
+        id: "id",
+        header: labels.modelId,
+        cell: ({ row: { original: { model } } }) => (
+          <>
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto whitespace-normal p-0 text-start"
+              onClick={() => setModelEditor(model)}
+            >
+              {model.id}
+            </Button>
+            {model.name !== model.id && <div className="text-muted-foreground">{model.name}</div>}
+          </>
+        ),
+      },
+      {
+        id: "mode",
+        header: labels.mode,
+        cell: ({ row: { original: { model } } }) => (model.mode ? modeLabel(model.mode, language) : labels.unknown),
+      },
+      {
+        id: "inputs",
+        header: labels.inputs,
+        cell: ({ row: { original: { model } } }) => formatModelModalities(model.input_modalities, language, labels.unknown),
+      },
+      {
+        id: "outputs",
+        header: labels.outputs,
+        cell: ({ row: { original: { model } } }) => formatModelModalities(model.output_modalities, language, labels.unknown),
+      },
+      {
+        id: "upstream",
+        header: () => <CatalogStatusHeader labels={labels} />,
+        cell: ({ row: { original: { model } } }) =>
+          model.upstream_present === true
+            ? labels.present
+            : model.upstream_present === false
+              ? labels.missing
+              : labels.upstreamUnknown,
+      },
+      {
+        id: "pricing",
+        header: labels.pricing,
+        meta: { numeric: true },
+        cell: ({ row }) => <ModelPricing {...row.original.quote} />,
+      },
+    ],
+    [labels, language],
+  );
   const runs = historyDenied ? undefined : history.data;
   const manualRun = runs?.find(({ id }) => id === manualSync?.runId);
   const busy = manualSync?.status === "pending" || sync.isPending || Boolean(runs?.some(isActive));
@@ -251,86 +347,32 @@ function ProviderDetails({
           </Button>
         </header>
         <div>
-          <CatalogTable label={labels.models} busy={models.isFetching || pricing.isPending}>
-            <TableHeader className="sticky top-0 z-10 bg-background">
-              <TableRow>
-                <TableHead>{labels.modelId}</TableHead>
-                <TableHead>{labels.mode}</TableHead>
-                <TableHead>{labels.inputs}</TableHead>
-                <TableHead>{labels.outputs}</TableHead>
-                <TableHead aria-label={labels.upstream}>
-                  <span className="inline-flex items-center gap-1">
-                    {labels.upstream}
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger
-                          type="button"
-                          aria-label={labels.upstreamHelpLabel}
-                          aria-describedby={upstreamHelpId}
-                          className="inline-flex size-6 cursor-help items-center justify-center rounded-sm text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                        >
-                          <Info aria-hidden="true" className="size-4" />
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom" aria-hidden="true">
-                          {labels.upstreamHelp}
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                    <span id={upstreamHelpId} hidden>
-                      {labels.upstreamHelp}
-                    </span>
-                  </span>
-                </TableHead>
-                <TableHead className={NUMERIC_CELL_CLASS}>{labels.pricing}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {visibleModels?.map((model) => (
-                <TableRow key={model.id}>
-                  <TableCell>
-                    <Button
-                      type="button"
-                      variant="link"
-                      className="h-auto whitespace-normal p-0 text-start"
-                      onClick={() => setModelEditor(model)}
-                    >
-                      {model.id}
-                    </Button>
-                    {model.name !== model.id && <div className="text-muted-foreground">{model.name}</div>}
-                  </TableCell>
-                  <TableCell>{model.mode ? modeLabel(model.mode, language) : labels.unknown}</TableCell>
-                  <TableCell>{formatModelModalities(model.input_modalities, language, labels.unknown)}</TableCell>
-                  <TableCell>{formatModelModalities(model.output_modalities, language, labels.unknown)}</TableCell>
-                  <TableCell>
-                    {model.upstream_present === true
-                      ? labels.present
-                      : model.upstream_present === false
-                        ? labels.missing
-                        : labels.upstreamUnknown}
-                  </TableCell>
-                  <TableCell className={NUMERIC_CELL_CLASS}>
-                    <ModelPricing
-                      pricing={pricesByModel.get(model.id)}
-                      isPending={pricing.isPending}
-                      isError={pricing.isError}
-                    />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </CatalogTable>
-          {models.isPending && (
-            <p role="status" className="px-2 py-3 text-sm text-muted-foreground">
-              {labels.loading}
-            </p>
-          )}
-          {models.isError && (
+          <div aria-busy={models.isFetching || pricing.isPending}>
+            <DataTable
+              aria-label={labels.models}
+              columns={modelColumns}
+              data={modelRows}
+              getRowId={({ model }) => model.id}
+              maxBodyHeight="max(16rem, min(55vh, 32rem))"
+              isLoading={models.isPending}
+              isError={models.isError}
+              loadingMessage={labels.loading}
+              noDataMessage={
+                models.isError ? (
+                  <div className="px-2 py-3">
+                    <QueryError error={models.error} retry={() => void models.refetch()} labels={labels} />
+                  </div>
+                ) : (
+                  labels.noModels
+                )
+              }
+            />
+          </div>
+          <ModelPricingRecovery lookup={pricing} />
+          {models.isError && modelRows.length > 0 && (
             <div className="px-2 py-3">
               <QueryError error={models.error} retry={() => void models.refetch()} labels={labels} />
             </div>
-          )}
-          {models.isSuccess && models.data.length === 0 && (
-            <p className="px-2 py-3 text-sm text-muted-foreground">{labels.noModels}</p>
           )}
         </div>
       </section>

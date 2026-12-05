@@ -13,7 +13,7 @@ import { Info } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/shared/Alert";
 import { Button } from "@/components/ui/button";
 import { ButtonFeedbackIcon } from "@/components/ui/button-feedback-icon";
-import { ModelPricing, useModelPricingPreview } from "@/components/model_pricing";
+import { ModelPricing, ModelPricingRecovery, useModelPricingPreview } from "@/components/model_pricing";
 import { DEBOUNCE_WAIT_MS } from "@/utils/debounceConstants";
 import { useDebouncedValue } from "@tanstack/react-pacer/debouncer";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -86,6 +86,20 @@ const LoadingButtonIcon = ({ loading }: { loading: boolean }) =>
   );
 
 const pricingKey = (model: string, alias: string | null | undefined) => JSON.stringify([model, alias ?? ""]);
+
+function configuredJsonFields(value: unknown): string[] {
+  if (typeof value !== "string" || !value.trim()) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? Object.keys(parsed) : [];
+  } catch {
+    return [];
+  }
+}
+
+function isPricingField(name: string) {
+  return name.includes("cost_per_") || name.endsWith("_cost") || name === "off_peak_pricing";
+}
 
 export function focusFirstInvalidAddModelField(
   form: UseFormReturn<MountedFormValues>,
@@ -171,6 +185,22 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
   const customModelName = useWatch({ control: form.control, name: "custom_model_name" });
   const modelCount = Array.isArray(modelMappings) ? modelMappings.length : 0;
   const apiBase = useWatch({ control: form.control, name: "api_base" });
+  const [customPricing, extraParams, modelInfoParams] = useWatch({
+    control: form.control,
+    name: ["custom_pricing", "litellm_extra_params", "model_info_params"],
+  });
+  const extraFields = configuredJsonFields(extraParams);
+  const hasRouteOverride = extraFields.some(
+    (field) =>
+      field === "model" ||
+      field === "api_base" ||
+      field === "custom_llm_provider" ||
+      (selectedCredentialName === null ? field === "litellm_credential_name" : field === "api_key"),
+  );
+  const hasDraftPricing =
+    customPricing === true ||
+    extraFields.some(isPricingField) ||
+    configuredJsonFields(modelInfoParams).some(isPricingField);
   const queryClient = useQueryClient();
   const [isCredentialModalOpen, setIsCredentialModalOpen] = useState(false);
   const [credentialModalAuthTypeId, setCredentialModalAuthTypeId] = useState<string | undefined>();
@@ -323,12 +353,12 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
   const pricingAvailable = Boolean(isActive && accessToken && canCreateCredential && catalogScope.provider);
   const hasCustomModelName = typeof customModelName === "string" && Boolean(customModelName.trim());
   const pricingInput = useMemo(() => {
-    if (!pricingAvailable || !Array.isArray(modelMappings)) return null;
+    if (!pricingAvailable || hasRouteOverride || !Array.isArray(modelMappings)) return null;
     const models = (modelMappings as ModelMapping[])
       .filter((mapping) => mapping.litellm_model.trim() && (!mapping.isCustom || hasCustomModelName))
       .map((mapping) => ({ model: mapping.litellm_model, model_name: mapping.public_name.trim() || undefined }));
     return models.length ? { ...catalogScope, models } : null;
-  }, [catalogScope, hasCustomModelName, modelMappings, pricingAvailable]);
+  }, [catalogScope, hasCustomModelName, hasRouteOverride, modelMappings, pricingAvailable]);
   const [debouncedPricingInput] = useDebouncedValue(pricingInput, { wait: DEBOUNCE_WAIT_MS });
   const waitingForPricingInput = pricingInput !== debouncedPricingInput;
   const pricing = useModelPricingPreview(waitingForPricingInput ? null : pricingInput, userId);
@@ -337,15 +367,27 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
     [pricing.data],
   );
   const renderPricing = useCallback(
-    (mapping: ModelMapping) =>
-      mapping.isCustom && !hasCustomModelName ? null : (
+    (mapping: ModelMapping) => {
+      if (mapping.isCustom && !hasCustomModelName) return null;
+      if (hasRouteOverride) return <span className="text-xs text-muted-foreground">{t("pricingRouteOverride")}</span>;
+
+      return (
         <ModelPricing
           pricing={pricingByMapping.get(pricingKey(mapping.litellm_model, mapping.public_name.trim()))}
           isPending={waitingForPricingInput || pricing.isPending}
           isError={pricing.isError}
         />
-      ),
-    [hasCustomModelName, pricingByMapping, waitingForPricingInput, pricing.isPending, pricing.isError],
+      );
+    },
+    [
+      hasCustomModelName,
+      hasRouteOverride,
+      pricingByMapping,
+      waitingForPricingInput,
+      pricing.isPending,
+      pricing.isError,
+      t,
+    ],
   );
   const { data: catalogModels } = useQuery({
     queryKey: [...providerCatalogKey, "lookup", userId, catalogScope],
@@ -598,6 +640,10 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                     discoveredModels={selectedModelOptions ?? []}
                     renderPricing={pricingAvailable ? renderPricing : undefined}
                   />
+                  {pricingInput && hasDraftPricing && (
+                    <p className="text-xs text-muted-foreground">{t("pricingDraftSettings")}</p>
+                  )}
+                  {pricingInput && <ModelPricingRecovery lookup={pricing} />}
 
                   {/* Select Mode */}
                   <MountedFormField

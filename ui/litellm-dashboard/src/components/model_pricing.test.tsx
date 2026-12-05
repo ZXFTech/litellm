@@ -9,7 +9,7 @@ const catalogPrice = {
   source: "provider_catalog",
   currency: "CNY",
   rates: { input_cost_per_token: 0.000002, output_cost_per_token: 0, cache_read_input_token_cost: 0.0000004 },
-  off_peak_pricing: { input_cost_per_token: 0.000001 },
+  off_peak_pricing: { input_cost_per_token: 0.000001, hours_utc: "04:00-06:00" },
   fallback_fields: ["output_cost_per_token"],
   unit_rates: [],
 } satisfies NonNullable<ComponentProps<typeof ModelPricing>["pricing"]>;
@@ -31,6 +31,9 @@ describe("ModelPricing", () => {
     expect(within(detail).getByText("输出 · 网关兜底费率")).toBeVisible();
     expect(within(detail).getByText("缓存读取")).toBeVisible();
     expect(within(detail).getByText("低谷 · CNY / 每百万 Token")).toBeVisible();
+    expect(within(detail).getByText("每天 · 04:00–06:00 UTC")).toBeVisible();
+    await user.click(within(detail).getByRole("button", { name: "关闭" }));
+    expect(screen.getByRole("button", { name: "费率明细 (example)" })).toHaveFocus();
   });
 
   it("preserves the underlying unit for a non-token fallback", () => {
@@ -56,6 +59,49 @@ describe("ModelPricing", () => {
     const { rerender } = render(<ModelPricing locale="en" />);
     expect(screen.getByText("Rate unavailable")).toBeVisible();
     rerender(<ModelPricing locale="en" isError />);
-    expect(screen.getByText("Could not load rate")).toBeVisible();
+    expect(screen.getByLabelText("Could not load rate")).toBeVisible();
+  });
+
+  it("shows an off-peak-only rate and its weekday calendar", async () => {
+    const user = userEvent.setup();
+    render(
+      <ModelPricing
+        locale="zh-CN"
+        pricing={{
+          ...catalogPrice,
+          rates: null,
+          fallback_fields: [],
+          off_peak_holidays: ["2027-01-01"],
+          off_peak_pricing: {
+            input_cost_per_token: 0.000001,
+            windows: [{ hours_utc: "00:00-00:00", weekdays: [1] }],
+            weekday_timezone: "Asia/Shanghai",
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("低谷", { exact: true })).toBeVisible();
+    expect(screen.getByText("输入 1")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /费率明细/ }));
+    expect(await screen.findByText("周一 (Asia/Shanghai) · 全天")).toBeVisible();
+    expect(screen.getByText("含已配置的节假日 (Asia/Shanghai)")).toBeVisible();
+  });
+
+  it("keeps a finite amount in its original token unit if the million-token amount overflows", () => {
+    render(
+      <ModelPricing
+        locale="en"
+        pricing={{
+          ...catalogPrice,
+          rates: { input_cost_per_token: 1e308 },
+          off_peak_pricing: null,
+          fallback_fields: [],
+        }}
+      />,
+    );
+
+    expect(screen.getByText("CNY / per token")).toBeVisible();
+    expect(screen.getByText("Input 1E308")).toBeVisible();
   });
 });

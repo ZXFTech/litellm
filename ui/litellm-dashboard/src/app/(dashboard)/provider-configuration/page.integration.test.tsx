@@ -70,6 +70,7 @@ let manualSyncStartStatus: "queued" | "running";
 let manualSyncRequestGate: Promise<void> | undefined;
 let failProviderOptions = false;
 let failCredentialOptions = false;
+let failPricing = false;
 
 vi.mock("@/app/(dashboard)/hooks/useAuthorized", () => ({
   default: () => ({ accessToken: "test-token", userId: "operator", userRole: "Admin", isViewOnly: session.isViewOnly }),
@@ -89,6 +90,7 @@ beforeEach(() => {
   manualSyncRequestGate = undefined;
   failProviderOptions = false;
   failCredentialOptions = false;
+  failPricing = false;
   let providerProfile: ProviderProfile = managedProvider;
   let managedModels = [managedModel];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
@@ -131,6 +133,7 @@ beforeEach(() => {
         return Response.json({ data: [providerProfile, secondProvider] });
       case "/provider-catalog/pricing/preview": {
         if (!(input instanceof Request) || input.method !== "POST") return new Response(null, { status: 404 });
+        if (failPricing) return Response.json({ detail: "Rates temporarily unavailable" }, { status: 503 });
         const { preview }: {
           preview: {
             provider: string;
@@ -426,6 +429,23 @@ it("shows the provider catalog status, model modalities, and scoped pricing in C
   expect(unverified.getByRole("cell", { name: "未知" })).toBeVisible();
 
   await user.click(screen.getByRole("radio", { name: "English" }));
+});
+
+it("keeps catalog rows available while retrying a failed pricing lookup", async () => {
+  const user = userEvent.setup();
+  failPricing = true;
+  renderWithProviders(<ProviderConfigurationPage />, { searchParams: { tab: "provider-management" } });
+  const table = within(await screen.findByRole("table", { name: "Models" }));
+  const retry = await screen.findByRole("button", { name: "Retry rates" });
+
+  expect(screen.getByText("Could not load rate", { exact: true })).toBeVisible();
+  expect(table.getByRole("button", { name: "deepseek-fixture" })).toBeEnabled();
+
+  failPricing = false;
+  await user.click(retry);
+  expect(await table.findByText("Provider catalog rate")).toBeVisible();
+  await user.tab();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Retry rates" })).not.toBeInTheDocument());
 });
 
 it("saves a changed API Base only after confirmation and keeps the draft when canceled", async () => {

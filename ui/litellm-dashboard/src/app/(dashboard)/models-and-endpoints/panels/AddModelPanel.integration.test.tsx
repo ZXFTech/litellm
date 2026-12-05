@@ -315,6 +315,9 @@ describe("AddModelPanel submit payload contract", () => {
       if (url.pathname === "/provider-catalog/pricing/preview" && input instanceof Request) {
         const body = await input.json();
         requests.push(body);
+        if (requests.length === 1) {
+          return Response.json({ error: "Rates temporarily unavailable" }, { status: 503 });
+        }
         return Response.json({
           data: body.preview.models.map(({ model, model_name }: { model: string; model_name?: string }) => ({
             model,
@@ -353,7 +356,8 @@ describe("AddModelPanel submit payload contract", () => {
       await user.keyboard("{Escape}");
 
       const table = within(screen.getByRole("table", { name: "Model Mappings" }));
-      expect(table.getByRole("columnheader", { name: "Pricing Preview" })).toBeVisible();
+      expect(table.getByRole("columnheader", { name: "Reference Rate" })).toBeVisible();
+      await user.click(await screen.findByRole("button", { name: "Retry rates" }));
       expect(await table.findByText(sourceLabel)).toBeVisible();
       expect(table.getByText("CNY / per million tokens")).toBeVisible();
       expect(table.getByText(/3\.125/)).toBeVisible();
@@ -364,6 +368,17 @@ describe("AddModelPanel submit payload contract", () => {
           models: [{ model, model_name: model }],
         },
       });
+      await user.click(screen.getByRole("button", { name: "Advanced Settings" }));
+      await user.click(await screen.findByRole("switch", { name: "Custom Pricing" }));
+      expect(screen.getByText("Draft includes custom pricing settings")).toBeVisible();
+      expect(table.getByText(sourceLabel)).toBeVisible();
+
+      const extraParams = screen.getByLabelText("LiteLLM Params");
+      fireEvent.change(extraParams, { target: { value: '{"rpm": 7}' } });
+      expect(table.getByText(sourceLabel)).toBeVisible();
+      fireEvent.change(extraParams, { target: { value: '{"model": "other-model"}' } });
+      expect(table.getByText("Advanced routing override")).toBeVisible();
+      expect(table.queryByText(sourceLabel)).not.toBeInTheDocument();
     } finally {
       testQueryClient.removeQueries({ queryKey: providerCatalogKey });
       fetch.mockRestore();

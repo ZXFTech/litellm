@@ -107,3 +107,39 @@ async def test_preview_shows_fallback_image_units_without_inventing_token_rates(
     row: Final = preview.data[0]
     assert (row.source, row.currency, row.rates) == ("gateway_fallback", "USD", None)
     assert row.unit_rates == (PricingPreviewUnitRate(field="output_cost_per_image", unit="image", amount=0.012),)
+
+
+async def test_preview_preserves_ocr_page_and_duration_fallback_units() -> None:
+    request: Final = PricingPreviewRequest(
+        provider="openai",
+        models=(PricingPreviewModel(model="sample-document"), PricingPreviewModel(model="sample-video")),
+    )
+    preview: Final = await preview_pricing(
+        request,
+        ProviderCatalogRepository(_Database()),
+        GatewayPricingSettings("USD", None),
+        lambda _: (),
+        {
+            "openai/sample-document": {
+                "litellm_provider": "openai",
+                "ocr_cost_per_page": 0.012,
+                "annotation_cost_per_page": 0,
+            },
+            "openai/sample-video": {
+                "litellm_provider": "openai",
+                "cost_per_second": 0.023,
+                "input_cost_per_video_per_second": 0.034,
+            },
+        },
+    )
+
+    document, video = preview.data
+    assert {(row.source, row.currency, row.rates) for row in preview.data} == {("gateway_fallback", "USD", None)}
+    assert set(document.unit_rates) == {
+        PricingPreviewUnitRate(field="annotation_cost_per_page", unit="page", amount=0),
+        PricingPreviewUnitRate(field="ocr_cost_per_page", unit="page", amount=0.012),
+    }
+    assert set(video.unit_rates) == {
+        PricingPreviewUnitRate(field="cost_per_second", unit="second", amount=0.023),
+        PricingPreviewUnitRate(field="input_cost_per_video_per_second", unit="second", amount=0.034),
+    }
