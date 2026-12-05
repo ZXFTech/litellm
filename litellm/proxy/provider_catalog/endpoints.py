@@ -1,3 +1,4 @@
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Final, cast  # noqa: TID251  # PrismaWrapper exposes generated methods dynamically
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query
@@ -6,6 +7,8 @@ from litellm.proxy._types import LitellmUserRoles, UserAPIKeyAuth
 from litellm.proxy.auth.user_api_key_auth import user_api_key_auth
 from litellm.proxy.credential_endpoints.model_discovery import DiscoveredModels, ModelId
 
+from .pricing_preview import preview_pricing
+from .pricing_runtime import gateway_pricing_settings
 from .repository import CatalogDatabase, ProviderCatalogRepository
 from .types import (
     ApiBase,
@@ -13,6 +16,8 @@ from .types import (
     CatalogModels,
     CatalogModelWrite,
     CredentialName,
+    PricingPreview,
+    PricingPreviewRequest,
     ProviderId,
     ProviderProfile,
     ProviderProfiles,
@@ -109,3 +114,17 @@ async def resolve_catalog_models(
     if repository is None or (credential_name is not None and not is_admin):
         return DiscoveredModels(data=())
     return await repository.resolve_models(provider, api_base, credential_name, is_admin=is_admin)
+
+
+@router.post("/pricing/preview", dependencies=[Depends(require_catalog_admin)])
+async def preview_catalog_pricing(
+    preview: Annotated[PricingPreviewRequest, Body(embed=True)], repository: CatalogRepository
+) -> PricingPreview:
+    """Preview scoped provider catalog rates and verified gateway fallback rates without creating a deployment."""
+    from litellm import model_cost
+    from litellm.proxy.proxy_server import llm_router
+
+    def deployments_for(alias: str) -> Sequence[Mapping[str, object]]:
+        return llm_router.get_model_list(model_name=alias) or () if llm_router is not None else ()
+
+    return await preview_pricing(preview, repository, gateway_pricing_settings(), deployments_for, model_cost)

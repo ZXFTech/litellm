@@ -1,4 +1,5 @@
 from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 from typing import Final, Protocol
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
@@ -166,10 +167,10 @@ WITH candidates AS (
     WHERE rank = (SELECT min(rank) FROM candidates)
     HAVING count(*) = 1
 )
-SELECT manual_data -> 'pricing' AS pricing
+SELECT model_id, manual_data -> 'pricing' AS pricing
 FROM "LiteLLM_ProviderCatalogModel"
 WHERE provider_id = (SELECT id FROM selected)
-  AND model_id = $2::text
+  AND model_id IN (SELECT jsonb_array_elements_text($2::jsonb))
   AND (upstream_present IS DISTINCT FROM FALSE OR version > 0)
   AND manual_data -> 'pricing' ->> 'currency' = $5::text
 """
@@ -250,11 +251,33 @@ class ProviderCatalogRepository:
         credential_name: str | None,
         currency: str,
     ) -> CatalogPricing | None:
+        prices: Final = await self.resolve_prices(provider, (model_id,), api_base, credential_name, currency)
+        return prices.get(model_id)
+
+    async def resolve_prices(
+        self,
+        provider: str,
+        model_ids: tuple[str, ...],
+        api_base: str | None,
+        credential_name: str | None,
+        currency: str,
+    ) -> Mapping[str, CatalogPricing]:
         try:
             normalized_base: Final = _API_BASE.validate_python(api_base)
-            rows: Final = await self.database.query_raw(
-                _SCOPED_PRICING, provider, model_id, normalized_base, credential_name, currency
-            )
-            return CatalogPricing.model_validate(rows[0].get("pricing")) if rows else None
         except ValidationError:
-            return None
+            return MappingProxyType({})
+        rows: Final = await self.database.query_raw(
+            _SCOPED_PRICING, provider, safe_dumps(model_ids), normalized_base, credential_name, currency
+        )
+        entries: Final = (_pricing_entry(row) for row in rows)
+        return MappingProxyType(dict(entry for entry in entries if entry is not None))
+
+
+def _pricing_entry(row: Mapping[str, object]) -> tuple[str, CatalogPricing] | None:
+    model_id: Final = row.get("model_id")
+    if not isinstance(model_id, str):
+        return None
+    try:
+        return model_id, CatalogPricing.model_validate(row.get("pricing"))
+    except ValidationError:
+        return None

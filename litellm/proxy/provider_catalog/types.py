@@ -16,7 +16,7 @@ from pydantic import (
     model_validator,
 )
 
-from litellm.proxy.credential_endpoints.model_discovery import DiscoveredModel, Modalities, ModelName
+from litellm.proxy.credential_endpoints.model_discovery import DiscoveredModel, Modalities, ModelId, ModelName
 
 ProviderId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")]
 ProviderSlug = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
@@ -166,6 +166,47 @@ class CatalogPricing(BaseModel):
         if self.off_peak_holidays and self.off_peak_pricing is None:
             raise ValueError("Off-peak holidays require an off-peak pricing schedule")
         return self
+
+
+class PricingPreviewModel(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    model: ModelId
+    model_name: ModelName | None = None
+
+
+class PricingPreviewRequest(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    provider: ProviderSlug
+    api_base: ApiBase | None = None
+    credential_name: CredentialName | None = None
+    models: Annotated[tuple[PricingPreviewModel, ...], Field(min_length=1, max_length=100)]
+
+
+class PricingPreviewUnitRate(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    field: str
+    unit: Literal["image", "second", "character", "page", "query"]
+    amount: TokenAmount
+
+
+class PricingPreviewRow(PricingPreviewModel):
+    source: Literal["provider_catalog", "gateway_fallback", "unavailable"]
+    currency: CatalogCurrency | None = None
+    rates: CatalogTokenRates | None = None
+    off_peak_pricing: CatalogOffPeakPricing | None = None
+    off_peak_holidays: tuple[date, ...] = ()
+    source_url: str | None = None
+    fallback_fields: tuple[str, ...] = ()
+    unit_rates: tuple[PricingPreviewUnitRate, ...] = ()
+
+
+class PricingPreview(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    data: tuple[PricingPreviewRow, ...]
 
 
 class CatalogModelFields(BaseModel):

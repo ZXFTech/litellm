@@ -12,7 +12,7 @@ import { MountedFormField, type MountedFormValues } from "../common_components/M
 import { Providers, resolveLitellmProviderSlug } from "../provider_info_helpers";
 import type { AvailableProviderModel } from "./availableModels";
 
-interface ModelMapping {
+export interface ModelMapping {
   public_name: string;
   litellm_model: string;
   isCustom?: true;
@@ -24,6 +24,7 @@ type MappingRow = ModelMapping & {
 
 interface ConditionalPublicModelNameProps {
   readonly discoveredModels?: readonly AvailableProviderModel[];
+  readonly renderPricing?: (mapping: ModelMapping) => React.ReactNode;
 }
 
 const litellmModelId = (model: string, provider: unknown) => (provider === Providers.Azure ? `azure/${model}` : model);
@@ -132,7 +133,7 @@ const columns: ColumnDef<MappingRow>[] = [
   },
 ];
 
-const ConditionalPublicModelName: React.FC<ConditionalPublicModelNameProps> = ({ discoveredModels }) => {
+const ConditionalPublicModelName: React.FC<ConditionalPublicModelNameProps> = ({ discoveredModels, renderPricing }) => {
   const t = useMessages(addModelMessages);
   const { locale } = useAppLocale();
   const form = useFormContext<MountedFormValues>();
@@ -148,9 +149,7 @@ const ConditionalPublicModelName: React.FC<ConditionalPublicModelNameProps> = ({
   const showPublicModelName = !selectedModels.includes("all-wildcard");
   const selectedProvider = useWatch({ control: form.control, name: "custom_llm_provider" });
   const mappingColumns = useMemo<ColumnDef<MappingRow>[]>(() => {
-    if (discoveredModels === undefined) return columns;
-
-    const modelsById = new Map(discoveredModels.map((model) => [model.id, model]));
+    const modelsById = new Map(discoveredModels?.map((model) => [model.id, model]));
     const providerPrefix =
       typeof selectedProvider === "string" ? `${resolveLitellmProviderSlug(selectedProvider)}/` : null;
     const findModel = (modelId: string) => {
@@ -160,22 +159,35 @@ const ConditionalPublicModelName: React.FC<ConditionalPublicModelNameProps> = ({
       return modelsById.get(modelId.slice(providerPrefix.length));
     };
 
-    return [
-      ...columns,
-      {
-        id: "input_modalities",
-        header: t("inputModalities"),
-        cell: ({ row }) =>
-          formatModelModalities(findModel(row.original.litellm_model)?.input_modalities, locale, t("unknownModality")),
-      },
-      {
-        id: "output_modalities",
-        header: t("outputModalities"),
-        cell: ({ row }) =>
-          formatModelModalities(findModel(row.original.litellm_model)?.output_modalities, locale, t("unknownModality")),
-      },
-    ];
-  }, [discoveredModels, selectedProvider, locale, t]);
+    const modalityColumns: ColumnDef<MappingRow>[] =
+      discoveredModels === undefined
+        ? []
+        : [
+            {
+              id: "input_modalities",
+              header: t("inputModalities"),
+              cell: ({ row }) =>
+                formatModelModalities(findModel(row.original.litellm_model)?.input_modalities, locale, t("unknownModality")),
+            },
+            {
+              id: "output_modalities",
+              header: t("outputModalities"),
+              cell: ({ row }) =>
+                formatModelModalities(findModel(row.original.litellm_model)?.output_modalities, locale, t("unknownModality")),
+            },
+          ];
+    const pricingColumns: ColumnDef<MappingRow>[] = renderPricing
+      ? [
+          {
+            id: "pricing",
+            header: t("pricingPreview"),
+            meta: { numeric: true },
+            cell: ({ row }) => renderPricing(row.original),
+          },
+        ]
+      : [];
+    return [...columns, ...modalityColumns, ...pricingColumns];
+  }, [discoveredModels, selectedProvider, locale, t, renderPricing]);
 
   useEffect(() => {
     const current = (form.getValues("model_mappings") as ModelMapping[] | undefined) ?? [];

@@ -13406,6 +13406,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/provider-catalog/pricing/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Catalog Pricing
+         * @description Preview scoped provider catalog rates and verified gateway fallback rates without creating a deployment.
+         */
+        post: operations["preview_catalog_pricing_provider_catalog_pricing_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/provider-catalog/providers": {
         parameters: {
             query?: never;
@@ -27566,6 +27586,10 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** Body_preview_catalog_pricing_provider_catalog_pricing_preview_post */
+        Body_preview_catalog_pricing_provider_catalog_pricing_preview_post: {
+            preview: components["schemas"]["PricingPreviewRequest"];
+        };
         /** Body_revoke_endpoint_revoke_post */
         Body_revoke_endpoint_revoke_post: {
             /** Client Id */
@@ -41574,6 +41598,74 @@ export interface components {
              * @description New status: 'published' or 'production'.
              */
             version_status: string;
+        };
+        /** PricingPreview */
+        PricingPreview: {
+            /** Data */
+            data: components["schemas"]["PricingPreviewRow"][];
+        };
+        /** PricingPreviewModel */
+        PricingPreviewModel: {
+            /** Model */
+            model: string;
+            /** Model Name */
+            model_name?: string | null;
+        };
+        /** PricingPreviewRequest */
+        PricingPreviewRequest: {
+            /** Api Base */
+            api_base?: string | null;
+            /** Credential Name */
+            credential_name?: string | null;
+            /** Models */
+            models: components["schemas"]["PricingPreviewModel"][];
+            /** Provider */
+            provider: string;
+        };
+        /** PricingPreviewRow */
+        PricingPreviewRow: {
+            /** Currency */
+            currency?: ("CNY" | "USD") | null;
+            /**
+             * Fallback Fields
+             * @default []
+             */
+            fallback_fields: string[];
+            /** Model */
+            model: string;
+            /** Model Name */
+            model_name?: string | null;
+            /**
+             * Off Peak Holidays
+             * @default []
+             */
+            off_peak_holidays: string[];
+            off_peak_pricing?: components["schemas"]["CatalogOffPeakPricing"] | null;
+            rates?: components["schemas"]["CatalogTokenRates"] | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "provider_catalog" | "gateway_fallback" | "unavailable";
+            /** Source Url */
+            source_url?: string | null;
+            /**
+             * Unit Rates
+             * @default []
+             */
+            unit_rates: components["schemas"]["PricingPreviewUnitRate"][];
+        };
+        /** PricingPreviewUnitRate */
+        PricingPreviewUnitRate: {
+            /** Amount */
+            amount: number;
+            /** Field */
+            field: string;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "image" | "second" | "character" | "page" | "query";
         };
         /** Prompt */
         Prompt: {
@@ -69524,6 +69616,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DiscoveredModels"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_catalog_pricing_provider_catalog_pricing_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Body_preview_catalog_pricing_provider_catalog_pricing_preview_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PricingPreview"];
                 };
             };
             /** @description Validation Error */

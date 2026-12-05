@@ -3,10 +3,12 @@ import { useMutation, useMutationState, useQuery, useQueryClient, type Mutation 
 import { Info } from "lucide-react";
 import { useCredentials } from "@/app/(dashboard)/hooks/credentials/useCredentials";
 import { useProviderFields } from "@/app/(dashboard)/hooks/providers/useProviderFields";
+import { ModelPricing, useModelPricingPreview } from "@/components/model_pricing";
 import { Button } from "@/components/ui/button";
 import { ButtonFeedbackIcon } from "@/components/ui/button-feedback-icon";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
+  NUMERIC_CELL_CLASS,
   TABLE_FRAME_CLASS,
   Table,
   TableBody,
@@ -156,6 +158,18 @@ function ProviderDetails({
   const modelsDenied = isAccessDenied(models.error);
   const historyDenied = isAccessDenied(history.error);
   const visibleModels = modelsDenied ? undefined : models.data;
+  const pricing = useModelPricingPreview(
+    visibleModels?.length
+      ? {
+          provider: profile.provider,
+          api_base: profile.api_base ?? undefined,
+          credential_name: profile.credential_name ?? undefined,
+          models: visibleModels.map(({ id }) => ({ model: id })),
+        }
+      : null,
+    userId,
+  );
+  const pricesByModel = new Map(pricing.data?.data.map((row) => [row.model, row]));
   const runs = historyDenied ? undefined : history.data;
   const manualRun = runs?.find(({ id }) => id === manualSync?.runId);
   const busy = manualSync?.status === "pending" || sync.isPending || Boolean(runs?.some(isActive));
@@ -237,7 +251,7 @@ function ProviderDetails({
           </Button>
         </header>
         <div>
-          <CatalogTable label={labels.models} busy={models.isFetching}>
+          <CatalogTable label={labels.models} busy={models.isFetching || pricing.isPending}>
             <TableHeader className="sticky top-0 z-10 bg-background">
               <TableRow>
                 <TableHead>{labels.modelId}</TableHead>
@@ -267,6 +281,7 @@ function ProviderDetails({
                     </span>
                   </span>
                 </TableHead>
+                <TableHead className={NUMERIC_CELL_CLASS}>{labels.pricing}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -292,6 +307,13 @@ function ProviderDetails({
                       : model.upstream_present === false
                         ? labels.missing
                         : labels.upstreamUnknown}
+                  </TableCell>
+                  <TableCell className={NUMERIC_CELL_CLASS}>
+                    <ModelPricing
+                      pricing={pricesByModel.get(model.id)}
+                      isPending={pricing.isPending}
+                      isError={pricing.isError}
+                    />
                   </TableCell>
                 </TableRow>
               ))}

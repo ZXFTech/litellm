@@ -299,6 +299,77 @@ describe("AddModelPanel submit payload contract", () => {
     }
   });
 
+  it.each([
+    { entry: "API key", credentialOnly: false, source: "gateway_fallback", sourceLabel: /gateway fallback/i },
+    { entry: "credential", credentialOnly: true, source: "provider_catalog", sourceLabel: /provider catalog/i },
+  ])("previews $entry pricing with the selected model and scope", async ({ credentialOnly, source, sourceLabel }) => {
+    const model = "fixture-pricing-model";
+    const credentialName = "pricing-test-credential";
+    const directBase = "https://pricing.example.test/v1";
+    const requests: unknown[] = [];
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
+      if (url.pathname === "/provider-catalog/models") {
+        return Response.json({ data: [{ id: model, name: model }] });
+      }
+      if (url.pathname === "/provider-catalog/pricing/preview" && input instanceof Request) {
+        const body = await input.json();
+        requests.push(body);
+        return Response.json({
+          data: body.preview.models.map(({ model, model_name }: { model: string; model_name?: string }) => ({
+            model,
+            model_name,
+            source,
+            currency: "CNY",
+            rates: { input_cost_per_token: 0.000003125, output_cost_per_token: 0.0000157 },
+            fallback_fields: [],
+          })),
+        });
+      }
+      throw new Error(`Unexpected request to ${url.pathname}`);
+    });
+    try {
+      credentialFixtures.mockReturnValue([
+        {
+          credential_name: credentialName,
+          credential_info: { custom_llm_provider: "openai" },
+          credential_values: {},
+        },
+      ]);
+      const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+      renderWithProviders(<AddModelPanel hideInlineApiKey={credentialOnly} />, {
+        searchParams: credentialOnly ? "" : "provider=openai",
+      });
+      if (credentialOnly) {
+        await user.click(await screen.findByRole("combobox", { name: "Existing Credentials" }));
+        await user.click(await screen.findByRole("option", { name: credentialName }));
+        expect(screen.queryByLabelText("API Key")).not.toBeInTheDocument();
+      } else {
+        fireEvent.change(await screen.findByLabelText("API Base"), { target: { value: directBase } });
+        fireEvent.change(screen.getByLabelText("API Key"), { target: { value: "inline-key-not-sent-in-preview" } });
+      }
+      await user.click(await screen.findByRole("combobox", { name: "Select models" }));
+      await user.click(await screen.findByRole("option", { name: model }));
+      await user.keyboard("{Escape}");
+
+      const table = within(screen.getByRole("table", { name: "Model Mappings" }));
+      expect(table.getByRole("columnheader", { name: "Pricing Preview" })).toBeVisible();
+      expect(await table.findByText(sourceLabel)).toBeVisible();
+      expect(table.getByText("CNY / per million tokens")).toBeVisible();
+      expect(table.getByText(/3\.125/)).toBeVisible();
+      expect(requests).toContainEqual({
+        preview: {
+          provider: "openai",
+          ...(credentialOnly ? { credential_name: credentialName } : { api_base: directBase }),
+          models: [{ model, model_name: model }],
+        },
+      });
+    } finally {
+      testQueryClient.removeQueries({ queryKey: providerCatalogKey });
+      fetch.mockRestore();
+    }
+  });
+
   it("submits once when the form receives repeated submits and shows loading inside its button", async () => {
     const { fillRequired } = await setup();
     await fillRequired();

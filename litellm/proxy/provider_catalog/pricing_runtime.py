@@ -18,7 +18,7 @@ from litellm.types.utils import ModelInfo, OffPeakPricing
 from litellm.utils import model_info_with_pricing_overrides
 
 from .repository import ProviderCatalogRepository
-from .types import ApiBase, CatalogPricing
+from .types import ApiBase, CatalogCurrency, CatalogPricing, CatalogTokenRates
 
 _MAPPING: Final = TypeAdapter(Mapping[str, object])
 _API_BASE: Final = TypeAdapter(ApiBase)
@@ -39,11 +39,17 @@ _TOKEN_CALLS: Final = frozenset(
 
 
 @dataclass(frozen=True, slots=True)
-class _PriceScope:
+class PriceScope:
     provider: str
     model_id: str
     api_base: str | None
     credential_name: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class GatewayPricingSettings:
+    currency: CatalogCurrency | None
+    ledger: Mapping[str, object] | None
 
 
 def _mapping(value: object) -> Mapping[str, object]:
@@ -54,7 +60,7 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def _scope(params: Mapping[str, object]) -> _PriceScope | None:
+def pricing_scope(params: Mapping[str, object]) -> PriceScope | None:
     model: Final = _text(params.get("model"))
     if model is None:
         return None
@@ -67,23 +73,27 @@ def _scope(params: Mapping[str, object]) -> _PriceScope | None:
         normalized_base: Final = _API_BASE.validate_python(api_base) if api_base else None
     except (litellm.BadRequestError, ValidationError):
         return None
-    return _PriceScope(resolved_provider, native_model, normalized_base, _text(params.get("litellm_credential_name")))
+    return PriceScope(resolved_provider, native_model, normalized_base, _text(params.get("litellm_credential_name")))
 
 
 @cache
-def _gateway_currency() -> str | None:
+def gateway_pricing_settings() -> GatewayPricingSettings:
     try:
         document: Final = _mapping(json.loads(Path("/app/pricing.json").read_text(encoding="utf-8")))
     except FileNotFoundError:
-        return "USD"
+        return GatewayPricingSettings("USD", None)
     except (OSError, ValueError):
         verbose_proxy_logger.warning("Could not determine the gateway currency for provider catalog pricing")
-        return None
+        return GatewayPricingSettings(None, None)
     currency: Final = document.get("currency")
-    return currency if isinstance(currency, str) and currency in ("CNY", "USD") else None
+    if currency == "CNY":
+        return GatewayPricingSettings("CNY", document)
+    if currency == "USD":
+        return GatewayPricingSettings("USD", document)
+    return GatewayPricingSettings(None, None)
 
 
-async def _price(repository: ProviderCatalogRepository, scope: _PriceScope, currency: str) -> CatalogPricing | None:
+async def _price(repository: ProviderCatalogRepository, scope: PriceScope, currency: str) -> CatalogPricing | None:
     try:
         return await repository.resolve_pricing(
             scope.provider, scope.model_id, scope.api_base, scope.credential_name, currency
@@ -93,17 +103,21 @@ async def _price(repository: ProviderCatalogRepository, scope: _PriceScope, curr
         return None
 
 
-def _model_info_with_catalog_pricing(
-    base: ModelInfo, scope: _PriceScope, pricing: CatalogPricing, moment: datetime
-) -> ModelInfo:
+def model_info_with_catalog_rates(base: ModelInfo, scope: PriceScope, rates: CatalogTokenRates) -> ModelInfo:
     normalized: Final[ModelInfo] = {
         **base,
         "key": base.get("key") or f"{scope.provider}/{scope.model_id}",
         "litellm_provider": scope.provider,
         "mode": base.get("mode") or "chat",
     }
-    rate_fields: Final = _mapping(pricing.rates.model_dump(exclude_none=True))
-    standard: Final = model_info_with_pricing_overrides(normalized, rate_fields)
+    rate_fields: Final = _mapping(rates.model_dump(exclude_none=True))
+    return model_info_with_pricing_overrides(normalized, rate_fields)
+
+
+def _model_info_with_catalog_pricing(
+    base: ModelInfo, scope: PriceScope, pricing: CatalogPricing, moment: datetime
+) -> ModelInfo:
+    standard: Final = model_info_with_catalog_rates(base, scope, pricing.rates)
     off_peak: Final = pricing.off_peak_pricing
     if off_peak is None:
         return standard
@@ -114,7 +128,7 @@ def _model_info_with_catalog_pricing(
     return {**standard, "off_peak_pricing": _OFF_PEAK.validate_python(schedule_for_day)}
 
 
-def _base_info(scope: _PriceScope, deployment_id: str) -> ModelInfo:
+def _base_info(scope: PriceScope, deployment_id: str) -> ModelInfo:
     qualified: Final = f"{scope.provider}/{scope.model_id}"
     deployment: Final = deployment_pricing_model_info(deployment_id, qualified)
     if deployment is not None:
@@ -150,7 +164,7 @@ def _routed_metadata(
     return None
 
 
-def _uses_configured_scope(kwargs: Mapping[str, object], scope: _PriceScope) -> bool:
+def _uses_configured_scope(kwargs: Mapping[str, object], scope: PriceScope) -> bool:
     provider: Final = _text(kwargs.get("custom_llm_provider"))
     if provider is not None and provider != scope.provider:
         return False
@@ -210,7 +224,7 @@ async def resolve_request_catalog_pricing(
     if deployment is None or deployment.litellm_params.model != kwargs.get("model"):
         return None
     params: Final = deployment.litellm_params
-    scope: Final = _scope(
+    scope: Final = pricing_scope(
         {
             "model": params.model,
             "custom_llm_provider": params.custom_llm_provider,
@@ -218,7 +232,7 @@ async def resolve_request_catalog_pricing(
             "api_base": params.api_base,
         }
     )
-    currency: Final = _gateway_currency()
+    currency: Final = gateway_pricing_settings().currency
     repository: Final = get_catalog_repository()
     if scope is None or currency is None or repository is None or not _uses_configured_scope(kwargs, scope):
         return None
@@ -252,7 +266,7 @@ async def gateway_model_has_catalog_pricing(model: str, currency: str) -> bool:
         if not exact:
             return False
         for params in exact:
-            scope = _scope(params)
+            scope = pricing_scope(params)
             if scope is None:
                 return False
             pricing = await _price(repository, scope, currency)

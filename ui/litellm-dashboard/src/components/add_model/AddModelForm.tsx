@@ -13,7 +13,10 @@ import { Info } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/shared/Alert";
 import { Button } from "@/components/ui/button";
 import { ButtonFeedbackIcon } from "@/components/ui/button-feedback-icon";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ModelPricing, useModelPricingPreview } from "@/components/model_pricing";
+import { DEBOUNCE_WAIT_MS } from "@/utils/debounceConstants";
+import { useDebouncedValue } from "@tanstack/react-pacer/debouncer";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormProvider, useWatch, type UseFormReturn } from "react-hook-form";
 import TeamDropdown from "../common_components/team_dropdown";
 import { requiredRule } from "../common_components/formRules";
@@ -33,7 +36,7 @@ import { ProviderLogo } from "../molecules/models/ProviderLogo";
 import { Providers, resolveLitellmProviderSlug } from "../provider_info_helpers";
 import AccessGroupTagsCombobox from "./AccessGroupTagsCombobox";
 import AdvancedSettings from "./advanced_settings";
-import ConditionalPublicModelName from "./conditional_public_model_name";
+import ConditionalPublicModelName, { type ModelMapping } from "./conditional_public_model_name";
 import LiteLLMModelNameField from "./litellm_model_name";
 import ConnectionErrorDisplay, { runModelConnectionTests, type ModelConnectionResults } from "./model_connection_test";
 import ProviderSpecificFields from "./provider_specific_fields";
@@ -81,6 +84,8 @@ const LoadingButtonIcon = ({ loading }: { loading: boolean }) =>
   ) : (
     <span aria-hidden="true" data-icon="inline-start" className="size-4 shrink-0" />
   );
+
+const pricingKey = (model: string, alias: string | null | undefined) => JSON.stringify([model, alias ?? ""]);
 
 export function focusFirstInvalidAddModelField(
   form: UseFormReturn<MountedFormValues>,
@@ -163,6 +168,7 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
   const selectedCredentialName = typeof credentialName === "string" ? credentialName : null;
   const pickedProvider = useWatch({ control: form.control, name: "custom_llm_provider" });
   const modelMappings = useWatch({ control: form.control, name: "model_mappings" });
+  const customModelName = useWatch({ control: form.control, name: "custom_model_name" });
   const modelCount = Array.isArray(modelMappings) ? modelMappings.length : 0;
   const apiBase = useWatch({ control: form.control, name: "api_base" });
   const queryClient = useQueryClient();
@@ -303,14 +309,44 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
     ...(hideInlineApiKey ? ["api_key"] : []),
     ...(usesMiniMaxDefaultBase ? ["api_base"] : []),
   ];
-  const catalogScope = {
-    provider: pickedLitellmProvider ?? "",
-    api_base:
-      !selectedCredentialName && !usesMiniMaxDefaultBase && typeof apiBase === "string"
-        ? apiBase.trim() || undefined
-        : undefined,
-    credential_name: selectedCredentialName ?? undefined,
-  };
+  const catalogScope = useMemo(
+    () => ({
+      provider: pickedLitellmProvider ?? "",
+      api_base:
+        !selectedCredentialName && !usesMiniMaxDefaultBase && typeof apiBase === "string"
+          ? apiBase.trim() || undefined
+          : undefined,
+      credential_name: selectedCredentialName ?? undefined,
+    }),
+    [apiBase, pickedLitellmProvider, selectedCredentialName, usesMiniMaxDefaultBase],
+  );
+  const pricingAvailable = Boolean(isActive && accessToken && canCreateCredential && catalogScope.provider);
+  const hasCustomModelName = typeof customModelName === "string" && Boolean(customModelName.trim());
+  const pricingInput = useMemo(() => {
+    if (!pricingAvailable || !Array.isArray(modelMappings)) return null;
+    const models = (modelMappings as ModelMapping[])
+      .filter((mapping) => mapping.litellm_model.trim() && (!mapping.isCustom || hasCustomModelName))
+      .map((mapping) => ({ model: mapping.litellm_model, model_name: mapping.public_name.trim() || undefined }));
+    return models.length ? { ...catalogScope, models } : null;
+  }, [catalogScope, hasCustomModelName, modelMappings, pricingAvailable]);
+  const [debouncedPricingInput] = useDebouncedValue(pricingInput, { wait: DEBOUNCE_WAIT_MS });
+  const waitingForPricingInput = pricingInput !== debouncedPricingInput;
+  const pricing = useModelPricingPreview(waitingForPricingInput ? null : pricingInput, userId);
+  const pricingByMapping = useMemo(
+    () => new Map(pricing.data?.data.map((row) => [pricingKey(row.model, row.model_name), row])),
+    [pricing.data],
+  );
+  const renderPricing = useCallback(
+    (mapping: ModelMapping) =>
+      mapping.isCustom && !hasCustomModelName ? null : (
+        <ModelPricing
+          pricing={pricingByMapping.get(pricingKey(mapping.litellm_model, mapping.public_name.trim()))}
+          isPending={waitingForPricingInput || pricing.isPending}
+          isError={pricing.isError}
+        />
+      ),
+    [hasCustomModelName, pricingByMapping, waitingForPricingInput, pricing.isPending, pricing.isError],
+  );
   const { data: catalogModels } = useQuery({
     queryKey: [...providerCatalogKey, "lookup", userId, catalogScope],
     queryFn: ({ signal }) => lookupProviderModels(catalogScope, signal),
@@ -558,7 +594,10 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
                   <DecisionModelNote catalog={decisionCatalog} litellmProvider={pickedLitellmProvider} />
 
                   {/* Conditionally Render "Public Model Name" */}
-                  <ConditionalPublicModelName discoveredModels={selectedModelOptions ?? []} />
+                  <ConditionalPublicModelName
+                    discoveredModels={selectedModelOptions ?? []}
+                    renderPricing={pricingAvailable ? renderPricing : undefined}
+                  />
 
                   {/* Select Mode */}
                   <MountedFormField

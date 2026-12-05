@@ -3,7 +3,7 @@ from typing import Final, cast
 from unittest import TestCase
 
 from litellm.litellm_core_utils.llm_cost_calc.utils import generic_cost_per_token
-from litellm.proxy.provider_catalog.pricing_runtime import _PriceScope, _model_info_with_catalog_pricing
+from litellm.proxy.provider_catalog.pricing_runtime import PriceScope, _model_info_with_catalog_pricing
 from litellm.proxy.provider_catalog.types import CatalogOffPeakPricing, CatalogPricing, CatalogTokenRates
 from litellm.types.utils import ModelInfo, PromptTokensDetailsWrapper, Usage
 
@@ -19,7 +19,7 @@ _FALLBACK: Final[ModelInfo] = {
     "output_cost_per_token": 4e-6,
 }
 _USAGE: Final = Usage(prompt_tokens=1000, completion_tokens=500, total_tokens=1500)
-_SCOPE: Final = _PriceScope("deepseek", "test-pricing", None, None)
+_SCOPE: Final = PriceScope("deepseek", "test-pricing", None, None)
 
 
 def _cost(pricing: CatalogPricing, when: datetime, base: ModelInfo = _FALLBACK) -> float:
@@ -82,7 +82,7 @@ class TestCatalogPricing(TestCase):
             prompt_tokens_details=PromptTokensDetailsWrapper(cached_tokens=1000),
         )
         when: Final = datetime(2026, 1, 6, 2, tzinfo=timezone.utc)
-        scope: Final = _PriceScope("minimax", "test-pricing", None, None)
+        scope: Final = PriceScope("minimax", "test-pricing", None, None)
         effective: Final = _model_info_with_catalog_pricing(_FALLBACK, scope, pricing, when)
         input_cost, output_cost = generic_cost_per_token(
             model=scope.model_id,

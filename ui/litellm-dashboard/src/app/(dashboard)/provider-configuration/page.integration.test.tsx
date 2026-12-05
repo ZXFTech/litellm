@@ -129,6 +129,43 @@ beforeEach(() => {
         });
       case "/provider-catalog/providers":
         return Response.json({ data: [providerProfile, secondProvider] });
+      case "/provider-catalog/pricing/preview": {
+        if (!(input instanceof Request) || input.method !== "POST") return new Response(null, { status: 404 });
+        const { preview }: {
+          preview: {
+            provider: string;
+            api_base?: string;
+            credential_name?: string;
+            models: { model: string }[];
+          };
+        } = await input.json();
+        const matchesProfile =
+          preview.provider === providerProfile.provider &&
+          preview.api_base === providerProfile.api_base &&
+          preview.credential_name === providerProfile.credential_name;
+        return Response.json({
+          data: preview.models.map(({ model }) => {
+            const catalogPrice = matchesProfile && model === managedModel.id;
+            const fallbackPrice = matchesProfile && model === "missing-fixture";
+            return {
+              model,
+              model_name: null,
+              source: catalogPrice ? "provider_catalog" : fallbackPrice ? "gateway_fallback" : "unavailable",
+              currency: catalogPrice || fallbackPrice ? "CNY" : null,
+              rates: catalogPrice
+                ? { input_cost_per_token: 0.0000025, output_cost_per_token: 0.000008 }
+                : fallbackPrice
+                  ? { input_cost_per_token: 0, output_cost_per_token: 0.000004 }
+                  : null,
+              unit_rates: [],
+              off_peak_pricing: null,
+              off_peak_holidays: [],
+              source_url: null,
+              fallback_fields: [],
+            };
+          }),
+        });
+      }
       case "/provider-catalog/providers/deepseek-source": {
         if (!(input instanceof Request) || input.method !== "PUT") return new Response(null, { status: 404 });
         const body: { profile: SaveProvider } = await input.json();
@@ -353,7 +390,7 @@ it("shows persisted catalog details and saves only the changed model value", asy
   expect(catalogModelWrite).toHaveBeenCalledWith({ version: 1, name: "Updated model display name" });
 });
 
-it("shows the provider catalog status and model modalities in Chinese", async () => {
+it("shows the provider catalog status, model modalities, and scoped pricing in Chinese", async () => {
   const user = userEvent.setup();
   renderWithProviders(
     <AppLocaleProvider>
@@ -366,6 +403,7 @@ it("shows the provider catalog status and model modalities in Chinese", async ()
   await user.click(screen.getByRole("radio", { name: "中文" }));
   const models = within(await screen.findByRole("table", { name: "模型" }));
   expect(models.getByRole("columnheader", { name: "供应商目录" })).toBeVisible();
+  expect(models.getByRole("columnheader", { name: "费率" })).toBeVisible();
   expect(models.getByRole("button", { name: "供应商目录状态说明" })).toHaveAccessibleDescription(
     "根据最近一次成功同步的供应商模型列表显示。",
   );
@@ -375,10 +413,14 @@ it("shows the provider catalog status and model modalities in Chinese", async ()
   expect(listed.getByRole("cell", { name: "对话" })).toBeVisible();
   expect(listed.getByRole("cell", { name: "文本、图像" })).toBeVisible();
   expect(listed.getByRole("cell", { name: "文本" })).toBeVisible();
+  expect(await listed.findByText("供应商目录费率")).toBeVisible();
+  expect(listed.getByRole("cell", { name: /CNY.*百万/ })).toHaveTextContent("2.5");
 
   const missing = within(models.getByRole("row", { name: /missing-fixture/ }));
   expect(missing.getByRole("cell", { name: "未列出" })).toBeVisible();
   expect(missing.getByRole("cell", { name: "constructor" })).toBeVisible();
+  expect(missing.getByText("网关兜底费率")).toBeVisible();
+  expect(missing.getByRole("cell", { name: /CNY.*百万/ })).toHaveTextContent(/\b0\b/);
   const unverified = within(models.getByRole("row", { name: /unverified-fixture/ }));
   expect(unverified.getByRole("cell", { name: "未核实" })).toBeVisible();
   expect(unverified.getByRole("cell", { name: "未知" })).toBeVisible();

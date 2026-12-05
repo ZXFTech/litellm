@@ -82,6 +82,22 @@ def test_non_admin_cannot_read_credential_scoped_catalog_models() -> None:
     assert management.status_code == 403
 
 
+def test_pricing_preview_is_admin_only_and_its_scope_passes_proxy_request_checks() -> None:
+    route: Final = "/provider-catalog/pricing/preview"
+    request_body: Final = {
+        "preview": {"provider": "minimax", "api_base": "https://example.test/v1", "models": [{"model": "unpriced"}]}
+    }
+    assert is_request_body_safe(request_body, {}, None, "", route=route)
+    with _client(LitellmUserRoles.INTERNAL_USER, ()) as client:
+        denied: Final = client.post(route, json=request_body)
+    with _client(LitellmUserRoles.PROXY_ADMIN, ()) as client:
+        allowed: Final = client.post(route, json=request_body)
+
+    assert denied.status_code == 403
+    assert allowed.status_code == 200
+    assert allowed.json()["data"][0]["source"] == "unavailable"
+
+
 def test_model_inventory_combines_upstream_metadata_with_manual_overrides() -> None:
     model: Final = {
         "model_id": "sample-model",
